@@ -22,7 +22,7 @@ export const featureStyles = css`
     cursor: pointer;
   }
 
-  button:hover:not(:disabled) {
+  button:hover:not(:disabled):not(.primary) {
     border-color: var(--minus115-primary);
     color: var(--minus115-primary);
   }
@@ -49,17 +49,13 @@ export const featureStyles = css`
   input[type='text'],
   input[type='password'] {
     width: 100%;
+    height: 34px;
+    padding: 0 10px;
     border: 1px solid var(--minus115-border);
     border-radius: 6px;
     color: var(--minus115-text);
     background: var(--minus115-surface);
     outline: none;
-  }
-
-  input[type='text'],
-  input[type='password'] {
-    height: 34px;
-    padding: 0 10px;
   }
 
   input:focus {

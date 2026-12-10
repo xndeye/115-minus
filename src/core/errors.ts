@@ -1,31 +1,9 @@
 export class ApplicationError extends Error {
-  readonly operation: string;
-
-  constructor(operation: string, message: string, cause?: unknown) {
-    super(`${operation}：${message}`, { cause });
+  constructor(operation: string, message: string) {
+    super(`${operation}：${message}`);
     this.name = 'ApplicationError';
-    this.operation = operation;
   }
 }
 
-export class HttpError extends ApplicationError {
-  readonly status: number;
-  readonly responseBody: string;
-
-  constructor(operation: string, status: number, responseBody: string) {
-    super(operation, `请求失败，状态码 ${status}，响应内容：${responseBody || '<空>'}`);
-    this.name = 'HttpError';
-    this.status = status;
-    this.responseBody = responseBody;
-  }
-}
-
-export const errorMessage = (error: unknown): string => {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === 'string' && error) {
-    return error;
-  }
-  return String(error);
-};
+export const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

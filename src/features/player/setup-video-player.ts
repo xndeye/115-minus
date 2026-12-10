@@ -1,4 +1,4 @@
-import { settings } from '@/features/settings/settings-store';
+import { getSettings } from '@/features/settings/settings-store';
 import { observePage } from '@/core/dom';
 
 const VOLUME_CONTROLS_SELECTOR = '[class~="group/volume"]';
@@ -6,7 +6,6 @@ const MUTED_STORAGE_KEY = 'video-muted';
 const VOLUME_STORAGE_KEY = 'video-volume';
 const DEFAULT_MUTED = false;
 const DEFAULT_VOLUME = 1;
-const FULLSCREEN_TIMEOUT_MS = 5_000;
 
 type VolumeProperty = 'muted' | 'volume';
 
@@ -66,14 +65,25 @@ const resolveVolumeProperty = (event: Event, player: HTMLElement): VolumePropert
   return null;
 };
 
-const setupVolumeMemory = (video: HTMLVideoElement, signal: AbortSignal): void => {
+const setupVolumeMemory = (
+  video: HTMLVideoElement,
+  signal: AbortSignal,
+  refresh: () => void,
+): void => {
   const player = resolvePlayer(video);
   video.muted = readStoredMuted();
   video.volume = readStoredVolume();
   const syncVolume = (): void => {
     video.dispatchEvent(new Event('volumechange'));
   };
-  video.addEventListener('loadedmetadata', syncVolume, { signal });
+  video.addEventListener(
+    'loadedmetadata',
+    () => {
+      syncVolume();
+      refresh();
+    },
+    { signal },
+  );
   if (video.readyState >= HTMLMediaElement.HAVE_METADATA) syncVolume();
 
   const remember = (event: Event): void => {
@@ -109,8 +119,7 @@ const setupVolumeMemory = (video: HTMLVideoElement, signal: AbortSignal): void =
 export const setupVideoPlayer = (signal: AbortSignal): (() => void) => {
   let video: HTMLVideoElement | null = null;
   let videoController: AbortController | null = null;
-  let fullscreenPending = settings.webFullscreen;
-  let fullscreenDeadline = 0;
+  let fullscreenPending = getSettings().webFullscreen;
 
   window.addEventListener(
     'keydown',
@@ -132,22 +141,14 @@ export const setupVideoPlayer = (signal: AbortSignal): (() => void) => {
       videoController?.abort();
       video = current;
       videoController = video ? new AbortController() : null;
-      fullscreenDeadline = performance.now() + FULLSCREEN_TIMEOUT_MS;
-      if (video && videoController) setupVolumeMemory(video, videoController.signal);
+      if (video && videoController) setupVolumeMemory(video, videoController.signal, refresh);
     }
-    if (!video || !fullscreenPending) return;
-    if (resolvePlayer(video).classList.contains('fixed') || document.fullscreenElement) {
-      fullscreenPending = false;
-      return;
-    }
+    if (!video || !fullscreenPending || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    fullscreenPending = false;
+    if (resolvePlayer(video).classList.contains('fixed') || document.fullscreenElement) return;
     // 原站页面级 W 快捷键直接更新全屏状态，无需等待控制栏。
     const event = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', cancelable: true });
     window.dispatchEvent(event);
-    if (event.defaultPrevented) fullscreenPending = false;
-    else if (performance.now() >= fullscreenDeadline) {
-      fullscreenPending = false;
-      throw new Error('115- 进入网页全屏失败：原站未响应 W 快捷键');
-    } else refresh();
   }, signal);
   signal.addEventListener('abort', () => videoController?.abort(), { once: true });
   return refresh;

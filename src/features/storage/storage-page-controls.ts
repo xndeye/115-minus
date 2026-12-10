@@ -1,3 +1,4 @@
+import { html, render } from 'lit';
 import { errorMessage } from '@/core/errors';
 import { downloadFileInBrowser } from '@/features/download/browser-download';
 import {
@@ -5,7 +6,7 @@ import {
   pushSelectedToIdm,
   type TransferResult,
 } from '@/features/download/selected-downloads';
-import { settings } from '@/features/settings/settings-store';
+import { getAria2Config, getSettings } from '@/features/settings/settings-store';
 import {
   findFileItemDownloadButton,
   getFileFromListItem,
@@ -24,7 +25,38 @@ export interface StoragePageActions {
 export const createSettingsButton = (app: StoragePageActions): HTMLButtonElement => {
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = '115- 设置';
+  button.className =
+    'w-full h-14 flex flex-col items-center justify-center rounded-lg text-[#6F8396] hover:bg-white hover:text-blue-600 cursor-pointer';
+  render(
+    html`
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
+        class="w-5 h-5 min-[3008px]:w-10 min-[3008px]:h-10 mb-1 block"
+        aria-hidden="true"
+      >
+        <g fill="none" fill-rule="evenodd">
+          <path fill="#FFF" fill-opacity=".01" d="M0 0h20v20H0z" />
+          <g
+            transform="translate(.4 .4) scale(.8)"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path
+              d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.73v.52a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.52a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+            />
+            <circle cx="12" cy="12" r="3.5" />
+          </g>
+        </g>
+      </svg>
+      <span class="text-xs leading-tight">115- 设置</span>
+    `,
+    button,
+  );
   button.addEventListener('click', () => app.openSettings());
   button.id = 'minus115-settings';
   return button;
@@ -95,54 +127,28 @@ const bindTransferAction = (
   if (!label) {
     throw new Error(`115- 绑定“${labelText}”失败：按钮缺少文字节点`);
   }
-  let selectionKey = '';
-  let failedFiles: StorageEntry[] = [];
-  let succeeded = 0;
-  button.addEventListener('click', () => {
-    if (button.disabled) {
-      return;
-    }
-    let selected: StorageEntry[];
-    try {
-      selected = getSelectedFiles();
-    } catch (error) {
-      app.showNotification('error', errorMessage(error));
-      return;
-    }
-    const nextKey = JSON.stringify(selected.map((file) => `${file.isDirectory}:${file.id}`).sort());
-    if (nextKey !== selectionKey) {
-      selectionKey = nextKey;
-      failedFiles = [];
-      succeeded = 0;
-    }
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
     button.disabled = true;
     label.textContent = '处理中…';
-    void action(failedFiles.length > 0 ? failedFiles : selected)
-      .then((result) => {
-        if (signal.aborted) return;
-        succeeded += result.succeeded;
-        failedFiles = result.failed.map((failure) => failure.file);
-        const failure = result.failed[0];
-        if (failure) {
-          app.showNotification(
-            'error',
-            `${labelText} 已成功 ${succeeded} 个，失败 ${failedFiles.length} 个。${failure.file.name}：${failure.message}`,
-          );
-          return;
-        }
-        app.showNotification('success', `${labelText} 已处理 ${succeeded} 个文件`);
-        selectionKey = '';
-        succeeded = 0;
-      })
-      .catch((error: unknown) => {
-        if (signal.aborted) return;
-        console.error('115- 批量推送失败', { action: labelText, error });
-        app.showNotification('error', errorMessage(error));
-      })
-      .finally(() => {
-        button.disabled = false;
-        label.textContent = failedFiles.length > 0 ? `${labelText}（重试失败项）` : labelText;
-      });
+    try {
+      const result = await action(getSelectedFiles());
+      if (signal.aborted) return;
+      const failure = result.failed[0];
+      if (failure) {
+        app.showNotification(
+          'error',
+          `${labelText} 已成功 ${result.succeeded} 个，失败 ${result.failed.length} 个。${failure.file.name}：${failure.message}`,
+        );
+      } else {
+        app.showNotification('success', `${labelText} 已处理 ${result.succeeded} 个文件`);
+      }
+    } catch (error) {
+      if (!signal.aborted) app.showNotification('error', errorMessage(error));
+    } finally {
+      button.disabled = false;
+      label.textContent = labelText;
+    }
   });
 };
 
@@ -242,15 +248,7 @@ export const createSelectionDownload = (
     aria2Button,
     app,
     '推送Aria2',
-    (files) =>
-      pushSelectedToAria2(
-        files,
-        {
-          rpcUrl: settings.aria2RpcUrl,
-          secret: settings.aria2Secret,
-        },
-        signal,
-      ),
+    (files) => pushSelectedToAria2(files, getAria2Config(), signal),
     signal,
   );
   const idmButton = createMenuButton('minus115-idm', '推送IDM');
@@ -258,7 +256,7 @@ export const createSelectionDownload = (
     idmButton,
     app,
     '推送IDM',
-    (files) => pushSelectedToIdm(files, { clientId: settings.idmClientId }, signal),
+    (files) => pushSelectedToIdm(files, { clientId: getSettings().idmClientId }, signal),
     signal,
   );
 

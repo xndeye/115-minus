@@ -2,6 +2,7 @@ import { ApplicationError } from '@/core/errors';
 import { readStorageEntry, type StorageEntry } from '@/platform/115/storage-entry';
 
 export const FILE_CHECKBOX_SELECTOR = '.file-list-wrap .checkbox-area input[type="checkbox"]';
+const SELECTED_FILE_SELECTOR = `${FILE_CHECKBOX_SELECTOR}:checked`;
 
 interface ReactFiber {
   memoizedProps?: {
@@ -27,10 +28,7 @@ const readPageFile = (checkbox: HTMLInputElement): StorageEntry => {
 };
 
 export const getSelectedFiles = (): StorageEntry[] =>
-  Array.from(
-    document.querySelectorAll<HTMLInputElement>(`${FILE_CHECKBOX_SELECTOR}:checked`),
-    readPageFile,
-  );
+  Array.from(document.querySelectorAll<HTMLInputElement>(SELECTED_FILE_SELECTOR), readPageFile);
 
 export const findFileItemDownloadButton = (
   target: EventTarget | null,
@@ -54,5 +52,5 @@ export const getFileFromListItem = (target: Element): StorageEntry => {
   return readPageFile(checkbox);
 };
 
-export const getSelectedFileCount = (): number =>
-  document.querySelectorAll(`${FILE_CHECKBOX_SELECTOR}:checked`).length;
+export const hasSelectedFiles = (): boolean =>
+  document.querySelector(SELECTED_FILE_SELECTOR) !== null;

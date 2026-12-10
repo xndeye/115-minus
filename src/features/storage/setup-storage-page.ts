@@ -6,7 +6,7 @@ import {
   setupFileItemDownload,
   type StoragePageActions,
 } from '@/features/storage/storage-page-controls';
-import { FILE_CHECKBOX_SELECTOR, getSelectedFileCount } from '@/platform/115/storage-selection';
+import { FILE_CHECKBOX_SELECTOR, hasSelectedFiles } from '@/platform/115/storage-selection';
 import { setupAside } from '@/platform/115/storage-sidebar';
 import {
   findOfflineToolbarTarget,
@@ -46,7 +46,7 @@ export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): 
     offlineButton = attachButton(offlineButton, findOfflineToolbarTarget(), (target) =>
       createOfflineButton(target, app, signal),
     );
-    const target = getSelectedFileCount() > 0 ? findSelectionDownloadTarget() : null;
+    const target = hasSelectedFiles() ? findSelectionDownloadTarget() : null;
     if (target === downloadTarget && (!target || downloadMenu?.isConnected)) return;
     restoreDownload?.();
     restoreDownload = null;

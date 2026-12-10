@@ -7,13 +7,12 @@ import type { StorageEntry, StorageDirectory, StorageFile } from '@/platform/115
 import { featureStyles } from '@/ui/feature-styles';
 import '@/ui/components/minus-dialog';
 
-export class FileDownloadDialog extends LitElement {
+class FileDownloadDialog extends LitElement {
   static properties = {
     downloadingCodes: { state: true },
     errorText: { state: true },
     loadingDirectories: { state: true },
     nodes: { state: true },
-    directoryEntries: { state: true },
     openState: { state: true },
   };
 
@@ -76,7 +75,7 @@ export class FileDownloadDialog extends LitElement {
   private readonly directoryWaiters: Array<() => void> = [];
   private loadingDirectories: string[] = [];
   private nodes: readonly StorageEntry[] = [];
-  private directoryEntries = new Map<string, StorageEntry[]>();
+  private readonly directoryEntries = new Map<string, StorageEntry[]>();
   private openState = false;
   private controller = new AbortController();
 
@@ -86,7 +85,7 @@ export class FileDownloadDialog extends LitElement {
     this.errorText = '';
     this.loadingDirectories = [];
     this.downloadingCodes = [];
-    this.directoryEntries = new Map();
+    this.directoryEntries.clear();
     this.nodes = selected;
     this.openState = true;
   }
@@ -133,12 +132,11 @@ export class FileDownloadDialog extends LitElement {
     try {
       const children = await this.listDirectory(node.id, signal);
       signal.throwIfAborted();
-      this.directoryEntries = new Map(this.directoryEntries).set(node.id, children);
+      this.directoryEntries.set(node.id, children);
+      this.requestUpdate();
     } catch (error) {
       if (!signal.aborted) {
         this.errorText = errorMessage(error);
-        console.error('115- 读取文件夹失败', { directoryId: node.id, error });
-        details.open = false;
       }
     } finally {
       if (!signal.aborted) {
@@ -159,7 +157,6 @@ export class FileDownloadDialog extends LitElement {
     } catch (error) {
       if (!signal.aborted) {
         this.errorText = errorMessage(error);
-        console.error('115- 浏览器下载失败', { pickCode: node.pickCode, error });
       }
     } finally {
       if (!signal.aborted) {
@@ -171,39 +168,43 @@ export class FileDownloadDialog extends LitElement {
   private renderNodes(nodes: readonly StorageEntry[]): TemplateResult {
     return html`
       <ul>
-        ${nodes.map((node) =>
-          node.isDirectory
-            ? html`
-                <li>
-                  <details @toggle=${(event: Event) => void this.loadDirectory(event, node)}>
-                    <summary>
-                      ${node.name}
-                      ${this.loadingDirectories.includes(node.id)
-                        ? html`<span class="folder-status">读取中…</span>`
-                        : nothing}
-                    </summary>
-                    ${!this.directoryEntries.has(node.id)
-                      ? nothing
-                      : this.directoryEntries.get(node.id)?.length === 0
-                        ? html`<p class="empty">空文件夹</p>`
-                        : this.renderNodes(this.directoryEntries.get(node.id)!)}
-                  </details>
-                </li>
-              `
-            : html`
-                <li class="file">
-                  <span class="file-name" title=${node.name}>${node.name}</span>
-                  <button
-                    class="link"
-                    type="button"
-                    ?disabled=${this.downloadingCodes.includes(node.pickCode)}
-                    @click=${() => void this.download(node)}
-                  >
-                    ${this.downloadingCodes.includes(node.pickCode) ? '获取中…' : '下载'}
-                  </button>
-                </li>
-              `,
-        )}
+        ${nodes.map((node) => {
+          if (!node.isDirectory) {
+            const downloading = this.downloadingCodes.includes(node.pickCode);
+            return html`
+              <li class="file">
+                <span class="file-name" title=${node.name}>${node.name}</span>
+                <button
+                  class="link"
+                  type="button"
+                  ?disabled=${downloading}
+                  @click=${() => void this.download(node)}
+                >
+                  ${downloading ? '获取中…' : '下载'}
+                </button>
+              </li>
+            `;
+          }
+
+          const children = this.directoryEntries.get(node.id);
+          return html`
+            <li>
+              <details @toggle=${(event: Event) => void this.loadDirectory(event, node)}>
+                <summary>
+                  ${node.name}
+                  ${this.loadingDirectories.includes(node.id)
+                    ? html`<span class="folder-status">读取中…</span>`
+                    : nothing}
+                </summary>
+                ${children === undefined
+                  ? nothing
+                  : children.length === 0
+                    ? html`<p class="empty">空文件夹</p>`
+                    : this.renderNodes(children)}
+              </details>
+            </li>
+          `;
+        })}
       </ul>
     `;
   }

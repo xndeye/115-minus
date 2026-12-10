@@ -1,5 +1,5 @@
 import { ApplicationError } from '@/core/errors';
-import { requestTextWithRetry } from '@/core/http';
+import { requestText } from '@/core/http';
 import type { DownloadLink } from '@/platform/115/download-api';
 
 export interface IdmConfig {
@@ -40,18 +40,25 @@ const createRequestBody = (sequence: number, link: DownloadLink, size: number): 
   return `MSG#${sequence}#13#1#10241:${sequence + 1000}:0:${Date.now()}:0:1:2:${size}:0,${fields.join(',')};`;
 };
 
-const send = async (config: IdmConfig, link: DownloadLink, size: number): Promise<void> => {
+const send = async (
+  config: IdmConfig,
+  link: DownloadLink,
+  size: number,
+  signal: AbortSignal,
+): Promise<void> => {
   const operation = `推送“${link.name}”到 IDM`;
-  validateIdmClientId(config.clientId);
+  signal.throwIfAborted();
   const sequence = nextSequence++;
-  const response = await requestTextWithRetry({
+  const body = await requestText({
     operation,
     method: 'POST',
     url: `http://127.0.0.1:1001/client/${config.clientId}?seq=${sequence}`,
     data: createRequestBody(sequence, link, size),
+    signal,
   });
-  if (!response.body.endsWith(`${sequence}:3;`)) {
-    throw new ApplicationError(operation, `IDM 扩展返回无法识别的响应：${response.body || '<空>'}`);
+  const acknowledgement = /(\d+):3;$/.exec(body.trimEnd());
+  if (acknowledgement?.[1] !== String(sequence)) {
+    throw new ApplicationError(operation, 'IDM 未确认任务');
   }
 };
 
@@ -61,10 +68,7 @@ export const addIdmDownload = (
   size: number,
   signal: AbortSignal,
 ): Promise<void> => {
-  const task = requestQueue.then(() => {
-    signal.throwIfAborted();
-    return send(config, link, size);
-  });
+  const task = requestQueue.then(() => send(config, link, size, signal));
   requestQueue = task.catch(() => undefined);
   return task;
 };

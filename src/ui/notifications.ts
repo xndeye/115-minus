@@ -1,1 +1,1 @@
-export type NotificationKind = 'error' | 'info' | 'success';
+export type NotificationKind = 'error' | 'success';

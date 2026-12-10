@@ -1,17 +1,12 @@
 import { ApplicationError } from '@/core/errors';
 
-export type JsonObject = Record<string, unknown>;
+type JsonObject = Record<string, unknown>;
 
 export const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export const parseObject = (text: string, operation: string): JsonObject => {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    throw new ApplicationError(operation, `响应不是有效 JSON：${text || '<空>'}`, error);
-  }
+  const value: unknown = JSON.parse(text);
   if (!isObject(value)) {
     throw new ApplicationError(operation, '响应 JSON 不是对象');
   }

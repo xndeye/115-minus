@@ -1,12 +1,10 @@
-import { addAria2Uri, type Aria2Config } from '@/platform/aria2';
+import { ApplicationError, errorMessage } from '@/core/errors';
 import { getDownloadLink, listFolder, type DownloadLink } from '@/platform/115/download-api';
-import type { StorageEntry, StorageFile, StorageDirectory } from '@/platform/115/storage-entry';
-import { addIdmDownload, type IdmConfig } from '@/platform/idm';
-import { errorMessage } from '@/core/errors';
+import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
+import { addAria2Uri, validateAria2RpcUrl, type Aria2Config } from '@/platform/aria2';
+import { addIdmDownload, validateIdmClientId, type IdmConfig } from '@/platform/idm';
 
-const CONCURRENCY = 4;
-
-export interface TransferFailure {
+interface TransferFailure {
   file: StorageFile;
   message: string;
 }
@@ -16,96 +14,76 @@ export interface TransferResult {
   failed: TransferFailure[];
 }
 
+const CONCURRENCY = 4;
+
 const collectFiles = async (
   selected: readonly StorageEntry[],
   signal: AbortSignal,
 ): Promise<StorageFile[]> => {
-  const files = new Map(
-    selected.filter((entry) => !entry.isDirectory).map((file) => [file.pickCode, file]),
-  );
-  let directories = selected.filter((entry) => entry.isDirectory);
-  const visited = new Set<string>();
-
-  while (directories.length > 0) {
-    const nextDirectories: StorageDirectory[] = [];
-    for (let offset = 0; offset < directories.length; offset += CONCURRENCY) {
-      const batch = directories.slice(offset, offset + CONCURRENCY).filter((entry) => {
-        if (visited.has(entry.id)) return false;
-        visited.add(entry.id);
-        return true;
-      });
-      const results = await Promise.allSettled(batch.map((entry) => listFolder(entry.id, signal)));
-      signal.throwIfAborted();
-      const errors: unknown[] = results.flatMap((result) =>
-        result.status === 'rejected' ? [result.reason] : [],
-      );
-      if (errors.length > 0) {
-        throw new AggregateError(errors, `读取文件夹失败：${errors.map(errorMessage).join('；')}`);
-      }
-      const children = results.flatMap((result) =>
-        result.status === 'fulfilled' ? result.value : [],
-      );
-      children.forEach((entry) => {
-        if (entry.isDirectory) {
-          nextDirectories.push(entry);
-        } else {
-          files.set(entry.pickCode, entry);
-        }
-      });
+  const files = new Map<string, StorageFile>();
+  const directories: string[] = [];
+  const seen = new Set<string>();
+  const collect = (entry: StorageEntry): void => {
+    if (!entry.isDirectory) {
+      files.set(entry.pickCode, entry);
+    } else if (!seen.has(entry.id)) {
+      seen.add(entry.id);
+      directories.push(entry.id);
     }
-    directories = nextDirectories;
-  }
+  };
 
+  selected.forEach(collect);
+  for (let offset = 0; offset < directories.length; ) {
+    const batch = directories.slice(offset, offset + CONCURRENCY);
+    const pages = await Promise.all(batch.map((id) => listFolder(id, signal)));
+    offset += batch.length;
+    for (const page of pages) page.forEach(collect);
+  }
   return [...files.values()];
 };
 
 const processSelected = async (
   selected: readonly StorageEntry[],
-  handleLink: (link: DownloadLink, file: StorageFile) => Promise<unknown>,
+  submit: (link: DownloadLink, file: StorageFile) => Promise<void>,
   signal: AbortSignal,
 ): Promise<TransferResult> => {
-  if (selected.length === 0) {
-    throw new Error('请选择需要推送的文件或文件夹');
-  }
+  if (selected.length === 0) throw new ApplicationError('批量推送', '请选择文件或文件夹');
+
   const files = await collectFiles(selected, signal);
   const failed: TransferFailure[] = [];
   for (let offset = 0; offset < files.length; offset += CONCURRENCY) {
     const batch = files.slice(offset, offset + CONCURRENCY);
-    const results = await Promise.all(
-      batch.map(async (file): Promise<TransferFailure | null> => {
-        try {
-          const link = await getDownloadLink(file.pickCode, signal);
-          signal.throwIfAborted();
-          await handleLink(link, file);
-          return null;
-        } catch (error) {
-          if (!signal.aborted) {
-            console.error('115- 推送文件失败', { pickCode: file.pickCode, name: file.name, error });
-          }
-          return { file, message: errorMessage(error) };
-        }
-      }),
+    const results = await Promise.allSettled(
+      batch.map(async (file) => submit(await getDownloadLink(file.pickCode, signal), file)),
     );
     signal.throwIfAborted();
-    failed.push(...results.filter((result): result is TransferFailure => result !== null));
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        failed.push({ file: batch[index]!, message: errorMessage(result.reason) });
+      }
+    }
   }
   return { succeeded: files.length - failed.length, failed };
 };
 
-export const pushSelectedToAria2 = (
+export const pushSelectedToAria2 = async (
   selected: readonly StorageEntry[],
   config: Aria2Config,
   signal: AbortSignal,
-): Promise<TransferResult> =>
-  processSelected(selected, (link) => addAria2Uri(config, link), signal);
+): Promise<TransferResult> => {
+  validateAria2RpcUrl(config.rpcUrl);
+  return processSelected(selected, (link) => addAria2Uri(config, link, signal), signal);
+};
 
-export const pushSelectedToIdm = (
+export const pushSelectedToIdm = async (
   selected: readonly StorageEntry[],
   config: IdmConfig,
   signal: AbortSignal,
-): Promise<TransferResult> =>
-  processSelected(
+): Promise<TransferResult> => {
+  validateIdmClientId(config.clientId);
+  return processSelected(
     selected,
     (link, file) => addIdmDownload(config, link, file.size, signal),
     signal,
   );
+};

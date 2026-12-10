@@ -49,6 +49,7 @@ const createAside = (): HTMLElement => {
 
 export const setupAside = (signal: AbortSignal): (() => void) => {
   let navigation: HTMLElement | null = null;
+  let activePath: string | undefined;
   signal.addEventListener('abort', () => navigation?.remove(), { once: true });
   return (): void => {
     if (!navigation?.isConnected) {
@@ -61,7 +62,9 @@ export const setupAside = (signal: AbortSignal): (() => void) => {
     }
 
     const pathname = window.location.pathname;
-    const shortcut = ASIDE_ITEMS.slice(1).find((item) => item.href === pathname);
+    if (pathname === activePath) return;
+    activePath = pathname;
+    const shortcut = ASIDE_ITEMS.find((item) => item.href === pathname);
     const activeHref =
       shortcut?.href ??
       (pathname === '/storage' || pathname.startsWith('/storage/')

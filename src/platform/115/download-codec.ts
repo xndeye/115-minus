@@ -18,7 +18,7 @@ const RSA_MODULUS = BigInt(
 const RSA_EXPONENT = 0x10001n;
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
-export interface EncodedDownloadRequest {
+interface EncodedDownloadRequest {
   data: string;
   key: number[];
 }

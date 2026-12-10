@@ -1,13 +1,10 @@
 import { LitElement, css, html } from 'lit';
-import type { FileDownloadDialog } from '@/features/download/file-download-dialog';
-import type { SettingsDialog } from '@/features/settings/settings-dialog';
 import type { NotificationKind } from '@/ui/notifications';
 import type { StorageEntry } from '@/platform/115/storage-entry';
 import '@/features/download/file-download-dialog';
 import '@/features/settings/settings-dialog';
 
 interface Toast {
-  id: number;
   kind: NotificationKind;
   message: string;
 }
@@ -71,13 +68,8 @@ export class Minus115App extends LitElement {
     .toast.error {
       border-left: 4px solid var(--minus115-danger);
     }
-
-    .toast.info {
-      border-left: 4px solid var(--minus115-primary);
-    }
   `;
 
-  private nextToastId = 1;
   private toasts: Toast[] = [];
   private readonly toastTimers = new Set<number>();
 
@@ -96,26 +88,21 @@ export class Minus115App extends LitElement {
   }
 
   showNotification(kind: NotificationKind, message: string): void {
-    const toast: Toast = {
-      id: this.nextToastId,
-      kind,
-      message,
-    };
-    this.nextToastId += 1;
+    const toast: Toast = { kind, message };
     this.toasts = [...this.toasts, toast];
     const timer = window.setTimeout(
       () => {
         this.toastTimers.delete(timer);
-        this.toasts = this.toasts.filter((item) => item.id !== toast.id);
+        this.toasts = this.toasts.filter((item) => item !== toast);
       },
       kind === 'error' ? 6_000 : 3_000,
     );
     this.toastTimers.add(timer);
   }
 
-  private getFeature(selector: 'minus115-file-download'): FileDownloadDialog;
-  private getFeature(selector: 'minus115-settings-dialog'): SettingsDialog;
-  private getFeature(selector: string) {
+  private getFeature<Tag extends keyof HTMLElementTagNameMap>(
+    selector: Tag,
+  ): HTMLElementTagNameMap[Tag] {
     const feature = this.renderRoot.querySelector(selector);
     if (!feature) {
       throw new Error(`115- UI 组件尚未挂载：${selector}`);
@@ -126,7 +113,9 @@ export class Minus115App extends LitElement {
   protected render() {
     return html`
       <minus115-file-download></minus115-file-download>
-      <minus115-settings-dialog></minus115-settings-dialog>
+      <minus115-settings-dialog
+        @minus-settings-saved=${() => this.showNotification('success', '设置已保存')}
+      ></minus115-settings-dialog>
       <div class="toasts" aria-live="polite" aria-atomic="true">
         ${this.toasts.map(
           (toast) => html`<div class="toast ${toast.kind}" role="status">${toast.message}</div>`,

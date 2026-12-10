@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 
-export class MinusDialog extends LitElement {
+class MinusDialog extends LitElement {
   static properties = {
     errorMessage: { attribute: false, type: String },
     heading: { type: String },
