@@ -1,8 +1,7 @@
-import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
+import { LitElement, css, html, type PropertyValues } from 'lit';
 
 class MinusDialog extends LitElement {
   static properties = {
-    errorMessage: { attribute: false, type: String },
     heading: { type: String },
     open: { type: Boolean },
     hasFooter: { state: true },
@@ -80,13 +79,6 @@ class MinusDialog extends LitElement {
       overflow: auto;
     }
 
-    .error {
-      margin: 0 0 12px;
-      color: var(--minus115-danger);
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
     footer {
       justify-content: flex-end;
       border-top: 1px solid var(--minus115-border);
@@ -97,7 +89,6 @@ class MinusDialog extends LitElement {
     }
   `;
 
-  errorMessage = '';
   heading = '';
   open = false;
   private hasFooter = false;
@@ -114,6 +105,7 @@ class MinusDialog extends LitElement {
       dialog.showModal();
     } else if (!this.open && dialog.open) {
       dialog.close();
+      this.dispatchEvent(new Event('minus-dialog-closed', { bubbles: true, composed: true }));
     }
   }
 
@@ -171,6 +163,7 @@ class MinusDialog extends LitElement {
         @pointerup=${this.stopInteractionPropagation}
         @wheel=${this.stopInteractionPropagation}
       >
+        <slot name="toasts"></slot>
         <article>
           <header>
             <h2 id="minus115-dialog-heading">${this.heading}</h2>
@@ -179,9 +172,6 @@ class MinusDialog extends LitElement {
             </button>
           </header>
           <div class="body">
-            ${this.errorMessage
-              ? html`<p class="error" role="alert">${this.errorMessage}</p>`
-              : nothing}
             <slot></slot>
           </div>
           <footer ?hidden=${!this.hasFooter}>

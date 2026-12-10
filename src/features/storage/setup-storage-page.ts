@@ -1,9 +1,10 @@
 import { observePage } from '@/core/dom';
 import {
+  createExternalPlayButton,
   createOfflineButton,
   createSelectionDownload,
   createSettingsButton,
-  setupFileItemDownload,
+  setupFileItemActions,
   type StoragePageActions,
 } from '@/features/storage/storage-page-controls';
 import { FILE_CHECKBOX_SELECTOR, hasSelectedFiles } from '@/platform/115/storage-selection';
@@ -12,7 +13,7 @@ import {
   findOfflineToolbarTarget,
   findSelectionDownloadTarget,
   findSettingsTarget,
-  mountDownloadMenu,
+  mountSelectionActions,
 } from '@/platform/115/storage-toolbar';
 
 const attachButton = (
@@ -30,16 +31,20 @@ const attachButton = (
 };
 
 export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): (() => void) => {
-  setupFileItemDownload(app, signal);
+  const syncFileItemActions = setupFileItemActions(app, signal);
   const syncAside = setupAside(signal);
   let settingsButton: HTMLElement | null = null;
   let offlineButton: HTMLElement | null = null;
-  let downloadMenu: HTMLDivElement | null = null;
-  let downloadTarget: HTMLButtonElement | null = null;
-  let restoreDownload: (() => void) | null = null;
+  let selectionActions: {
+    target: HTMLButtonElement;
+    menu: HTMLDivElement;
+    play: HTMLDivElement;
+    unmount: () => void;
+  } | null = null;
 
   const refresh = observePage(() => {
     syncAside();
+    syncFileItemActions();
     settingsButton = attachButton(settingsButton, findSettingsTarget(), () =>
       createSettingsButton(app),
     );
@@ -47,13 +52,19 @@ export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): 
       createOfflineButton(target, app, signal),
     );
     const target = hasSelectedFiles() ? findSelectionDownloadTarget() : null;
-    if (target === downloadTarget && (!target || downloadMenu?.isConnected)) return;
-    restoreDownload?.();
-    restoreDownload = null;
-    downloadTarget = target;
+    if (
+      selectionActions &&
+      target === selectionActions.target &&
+      target.parentElement?.nextElementSibling === selectionActions.menu &&
+      selectionActions.menu.nextElementSibling === selectionActions.play
+    )
+      return;
+    selectionActions?.unmount();
+    selectionActions = null;
     if (target) {
-      downloadMenu ??= createSelectionDownload(target, app, signal);
-      restoreDownload = mountDownloadMenu(target, downloadMenu);
+      const menu = createSelectionDownload(target, app, signal);
+      const play = createExternalPlayButton(target, app, signal);
+      selectionActions = { target, menu, play, unmount: mountSelectionActions(target, menu, play) };
     }
   }, signal);
 
@@ -74,7 +85,7 @@ export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): 
     () => {
       settingsButton?.remove();
       offlineButton?.remove();
-      restoreDownload?.();
+      selectionActions?.unmount();
     },
     { once: true },
   );

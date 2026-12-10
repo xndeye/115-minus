@@ -7,7 +7,8 @@ export const featureStyles = css`
   }
 
   button,
-  input {
+  input,
+  select {
     box-sizing: border-box;
     font: inherit;
   }
@@ -47,7 +48,8 @@ export const featureStyles = css`
   }
 
   input[type='text'],
-  input[type='password'] {
+  input[type='password'],
+  select {
     width: 100%;
     height: 34px;
     padding: 0 10px;
@@ -58,7 +60,8 @@ export const featureStyles = css`
     outline: none;
   }
 
-  input:focus {
+  input:focus,
+  select:focus {
     border-color: var(--minus115-primary);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--minus115-primary) 18%, transparent);
   }

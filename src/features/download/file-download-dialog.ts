@@ -1,19 +1,25 @@
 import { LitElement, css, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
-import { errorMessage } from '@/core/errors';
 import { downloadFileInBrowser } from '@/features/download/browser-download';
+import { downloadSelectedInBrowser } from '@/features/download/selected-downloads';
+import { downloadPlaybackPlaylist, playExternally } from '@/features/player/external-playback';
 import { listFolder } from '@/platform/115/download-api';
 import type { StorageEntry, StorageDirectory, StorageFile } from '@/platform/115/storage-entry';
 import { featureStyles } from '@/ui/feature-styles';
+import { notifyError } from '@/ui/notifications';
 import '@/ui/components/minus-dialog';
+
+type FileSelection =
+  | { action: 'download'; entries: readonly StorageEntry[] }
+  | { action: 'play'; entries: readonly StorageFile[] };
 
 class FileDownloadDialog extends LitElement {
   static properties = {
-    downloadingCodes: { state: true },
-    errorText: { state: true },
+    selection: { state: true },
+    pendingCodes: { state: true },
     loadingDirectories: { state: true },
-    nodes: { state: true },
     openState: { state: true },
+    batchPending: { state: true },
   };
 
   static styles = [
@@ -69,24 +75,24 @@ class FileDownloadDialog extends LitElement {
     `,
   ];
 
-  private downloadingCodes: string[] = [];
-  private errorText = '';
+  private selection: FileSelection = { action: 'download', entries: [] };
+  private pendingCodes: string[] = [];
   private activeDirectoryRequests = 0;
   private readonly directoryWaiters: Array<() => void> = [];
   private loadingDirectories: string[] = [];
-  private nodes: readonly StorageEntry[] = [];
   private readonly directoryEntries = new Map<string, StorageEntry[]>();
   private openState = false;
+  private batchPending = false;
   private controller = new AbortController();
 
-  openDialog(selected: readonly StorageEntry[]): void {
+  openDialog(selection: FileSelection): void {
     this.controller.abort();
     this.controller = new AbortController();
-    this.errorText = '';
+    this.batchPending = false;
     this.loadingDirectories = [];
-    this.downloadingCodes = [];
+    this.pendingCodes = [];
     this.directoryEntries.clear();
-    this.nodes = selected;
+    this.selection = selection;
     this.openState = true;
   }
 
@@ -127,7 +133,6 @@ class FileDownloadDialog extends LitElement {
       return;
     }
     const { signal } = this.controller;
-    this.errorText = '';
     this.loadingDirectories = [...this.loadingDirectories, node.id];
     try {
       const children = await this.listDirectory(node.id, signal);
@@ -136,7 +141,7 @@ class FileDownloadDialog extends LitElement {
       this.requestUpdate();
     } catch (error) {
       if (!signal.aborted) {
-        this.errorText = errorMessage(error);
+        notifyError(this, error);
       }
     } finally {
       if (!signal.aborted) {
@@ -145,42 +150,83 @@ class FileDownloadDialog extends LitElement {
     }
   }
 
-  private async download(node: StorageFile): Promise<void> {
-    if (this.downloadingCodes.includes(node.pickCode)) {
+  private async runFileAction(node: StorageFile): Promise<void> {
+    const { action } = this.selection;
+    if (this.pendingCodes.includes(node.pickCode) || (action === 'download' && this.batchPending)) {
       return;
     }
-    this.downloadingCodes = [...this.downloadingCodes, node.pickCode];
-    this.errorText = '';
+    this.pendingCodes = [...this.pendingCodes, node.pickCode];
     const { signal } = this.controller;
     try {
-      await downloadFileInBrowser(node.pickCode, signal);
+      const run = action === 'download' ? downloadFileInBrowser : playExternally;
+      await run(node.pickCode, signal);
     } catch (error) {
       if (!signal.aborted) {
-        this.errorText = errorMessage(error);
+        notifyError(this, error);
       }
     } finally {
       if (!signal.aborted) {
-        this.downloadingCodes = this.downloadingCodes.filter((code) => code !== node.pickCode);
+        this.pendingCodes = this.pendingCodes.filter((code) => code !== node.pickCode);
       }
     }
   }
 
+  private get batchDisabled(): boolean {
+    return (
+      this.batchPending || (this.selection.action === 'download' && this.pendingCodes.length > 0)
+    );
+  }
+
+  private async runBatchAction(): Promise<void> {
+    if (this.batchDisabled) return;
+    const { signal } = this.controller;
+    const selection = this.selection;
+    this.batchPending = true;
+    try {
+      const { succeeded, failed } =
+        selection.action === 'play'
+          ? await downloadPlaybackPlaylist(selection.entries, signal)
+          : await downloadSelectedInBrowser(selection.entries, signal);
+      signal.throwIfAborted();
+      const failure = failed[0];
+      if (failure) {
+        const summary =
+          selection.action === 'play'
+            ? `播放列表包含 ${succeeded} 个文件，${failed.length} 个取链失败`
+            : `已发起 ${succeeded} 个下载，${failed.length} 个失败`;
+        notifyError(this, `${summary}。${failure.file.name}：${failure.message}`);
+      } else if (succeeded === 0) {
+        notifyError(
+          this,
+          selection.action === 'play' ? '没有可加入播放列表的文件' : '没有可下载的文件',
+        );
+      }
+    } catch (error) {
+      if (!signal.aborted) notifyError(this, error);
+    } finally {
+      if (!signal.aborted) this.batchPending = false;
+    }
+  }
+
   private renderNodes(nodes: readonly StorageEntry[]): TemplateResult {
+    const downloading = this.selection.action === 'download';
+    const actionLabel = downloading ? '下载' : '播放';
+    const batchDownloading = downloading && this.batchPending;
     return html`
       <ul>
         ${nodes.map((node) => {
           if (!node.isDirectory) {
-            const downloading = this.downloadingCodes.includes(node.pickCode);
+            const pending = this.pendingCodes.includes(node.pickCode);
             return html`
               <li class="file">
                 <span class="file-name" title=${node.name}>${node.name}</span>
                 <button
                   class="link"
                   type="button"
-                  ?disabled=${downloading}
-                  @click=${() => void this.download(node)}
+                  ?disabled=${pending || batchDownloading}
+                  @click=${() => void this.runFileAction(node)}
                 >
-                  ${downloading ? '获取中…' : '下载'}
+                  ${pending ? '获取中…' : actionLabel}
                 </button>
               </li>
             `;
@@ -210,14 +256,30 @@ class FileDownloadDialog extends LitElement {
   }
 
   protected render() {
+    const playback = this.selection.action === 'play';
+    const batchLabel = playback ? '下载 M3U' : '全部下载';
+    const pendingLabel = playback ? '生成中…' : '处理中…';
     return html`
       <minus115-dialog
-        .heading=${'文件下载'}
+        .heading=${playback ? '外部播放' : '文件下载'}
         .open=${this.openState}
-        .errorMessage=${this.errorText}
         @minus-close=${this.closeDialog}
       >
-        <div class="tree-root">${keyed(this.controller, this.renderNodes(this.nodes))}</div>
+        <slot name="toasts" slot="toasts"></slot>
+        <div class="tree-root">
+          ${keyed(this.controller, this.renderNodes(this.selection.entries))}
+        </div>
+        <div class="actions" slot="footer">
+          <button type="button" @click=${this.closeDialog}>关闭</button>
+          <button
+            class="primary"
+            type="button"
+            ?disabled=${this.batchDisabled}
+            @click=${this.runBatchAction}
+          >
+            ${this.batchPending ? pendingLabel : batchLabel}
+          </button>
+        </div>
       </minus115-dialog>
     `;
   }

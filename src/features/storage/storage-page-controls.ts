@@ -6,18 +6,23 @@ import {
   pushSelectedToIdm,
   type TransferResult,
 } from '@/features/download/selected-downloads';
+import { playExternally } from '@/features/player/external-playback';
 import { getAria2Config, getSettings } from '@/features/settings/settings-store';
 import {
+  FILE_MENU_DOWNLOAD_SELECTOR,
+  FILE_PLAYBACK_TARGET_SELECTOR,
+  findFileFromDownloadAction,
   findFileItemDownloadButton,
-  getFileFromListItem,
+  getFileFromDownloadAction,
   getSelectedFiles,
 } from '@/platform/115/storage-selection';
 import { openOfficialOfflineDownload } from '@/platform/115/storage-toolbar';
 import type { NotificationKind } from '@/ui/notifications';
-import type { StorageEntry } from '@/platform/115/storage-entry';
+import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
 
 export interface StoragePageActions {
   openFileDownload(selected: readonly StorageEntry[]): void;
+  openExternalPlayback(selected: readonly StorageFile[]): void;
   openSettings(): void;
   showNotification(kind: NotificationKind, message: string): void;
 }
@@ -227,9 +232,9 @@ export const createSelectionDownload = (
   const labels = Array.from(trigger.querySelectorAll<HTMLSpanElement>(':scope > span'));
   const label = labels.at(-1);
   if (!label) {
-    throw new Error('115- 创建直链下载按钮失败：模板按钮缺少文字节点');
+    throw new Error('115- 创建直链按钮失败：模板按钮缺少文字节点');
   }
-  label.textContent = '直链下载';
+  label.textContent = '直链';
   const arrow =
     trigger.querySelector<HTMLImageElement>(':scope > img') ?? document.createElement('img');
   arrow.alt = '';
@@ -284,7 +289,61 @@ export const createSelectionDownload = (
   return wrapper;
 };
 
-export const setupFileItemDownload = (app: StoragePageActions, signal: AbortSignal): void => {
+const createPlaybackButton = (
+  template: HTMLButtonElement,
+  readEntries: () => readonly StorageEntry[],
+  app: StoragePageActions,
+  signal: AbortSignal,
+  labelText = '外部播放',
+): HTMLButtonElement => {
+  const button = document.createElement('button');
+  const label = document.createElement('span');
+  button.type = 'button';
+  button.className = template.className;
+  button.title = labelText;
+  label.textContent = labelText;
+  button.append(label);
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    if (button.disabled) return;
+    try {
+      const files = readEntries().filter((entry) => !entry.isDirectory);
+      const file = files[0];
+      if (!file) throw new Error('请选择要播放的文件');
+      if (files.length > 1) {
+        app.openExternalPlayback(files);
+        return;
+      }
+      button.disabled = true;
+      label.textContent = '获取中…';
+      await playExternally(file.pickCode, signal);
+    } catch (error) {
+      if (!signal.aborted) app.showNotification('error', errorMessage(error));
+    } finally {
+      button.disabled = false;
+      label.textContent = labelText;
+    }
+  });
+  return button;
+};
+
+export const createExternalPlayButton = (
+  template: HTMLButtonElement,
+  app: StoragePageActions,
+  signal: AbortSignal,
+): HTMLDivElement => {
+  const wrapper = document.createElement('div');
+  wrapper.className = template.parentElement?.className || 'relative';
+  const button = createPlaybackButton(template, getSelectedFiles, app, signal);
+  button.id = 'minus115-external-play';
+  wrapper.append(button);
+  return wrapper;
+};
+
+export const setupFileItemActions = (
+  app: StoragePageActions,
+  signal: AbortSignal,
+): (() => void) => {
   document.addEventListener(
     'click',
     (event) => {
@@ -299,7 +358,7 @@ export const setupFileItemDownload = (app: StoragePageActions, signal: AbortSign
       }
 
       try {
-        const file = getFileFromListItem(button);
+        const file = getFileFromDownloadAction(button);
         if (file.isDirectory) app.openFileDownload([file]);
         else runBrowserDownload(button, file.pickCode, app, signal);
       } catch (error) {
@@ -310,4 +369,58 @@ export const setupFileItemDownload = (app: StoragePageActions, signal: AbortSign
     },
     { capture: true, signal },
   );
+
+  const playbackItems = new Map<HTMLButtonElement, HTMLElement>();
+
+  signal.addEventListener(
+    'abort',
+    () => {
+      playbackItems.forEach((item) => item.remove());
+      playbackItems.clear();
+    },
+    { once: true },
+  );
+
+  return (): void => {
+    const targets = new Set<HTMLButtonElement>();
+    document
+      .querySelectorAll<HTMLButtonElement>(FILE_PLAYBACK_TARGET_SELECTOR)
+      .forEach((download) => {
+        const inMenu = download.matches(FILE_MENU_DOWNLOAD_SELECTOR);
+        const anchor = inMenu ? download : download.parentElement;
+        if (!anchor) return;
+        try {
+          const file = findFileFromDownloadAction(download);
+          if (!file || file.isDirectory) return;
+        } catch {
+          return;
+        }
+
+        targets.add(download);
+        const previous = playbackItems.get(download);
+        if (previous && anchor.nextElementSibling === previous) return;
+        previous?.remove();
+        const playback = createPlaybackButton(
+          download,
+          () => [getFileFromDownloadAction(download)],
+          app,
+          signal,
+          '播放',
+        );
+        let item: HTMLElement = playback;
+        if (!inMenu) {
+          item = document.createElement('div');
+          item.className = anchor.className;
+          playback.classList.remove('rounded-l');
+          item.append(playback);
+        }
+        anchor.after(item);
+        playbackItems.set(download, item);
+      });
+    for (const [download, item] of playbackItems) {
+      if (targets.has(download)) continue;
+      item.remove();
+      playbackItems.delete(download);
+    }
+  };
 };

@@ -1,6 +1,6 @@
-import { LitElement, css, html } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import type { NotificationKind } from '@/ui/notifications';
-import type { StorageEntry } from '@/platform/115/storage-entry';
+import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
 import '@/features/download/file-download-dialog';
 import '@/features/settings/settings-dialog';
 
@@ -9,8 +9,11 @@ interface Toast {
   message: string;
 }
 
+type Dialog = 'files' | 'settings';
+
 export class Minus115App extends LitElement {
   static properties = {
+    activeDialog: { state: true },
     toasts: { state: true },
   };
 
@@ -44,12 +47,16 @@ export class Minus115App extends LitElement {
       left: 50%;
       display: grid;
       width: min(440px, calc(100vw - 32px));
+      justify-items: center;
       gap: 10px;
       pointer-events: none;
       transform: translateX(-50%);
     }
 
     .toast {
+      box-sizing: border-box;
+      min-width: min(160px, 100%);
+      max-width: 100%;
       padding: 11px 14px;
       border: 1px solid var(--minus115-border);
       border-radius: 7px;
@@ -58,6 +65,8 @@ export class Minus115App extends LitElement {
       box-shadow: 0 8px 28px rgb(0 0 0 / 20%);
       font-family: var(--minus115-font);
       line-height: 1.45;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
       pointer-events: auto;
     }
 
@@ -70,21 +79,38 @@ export class Minus115App extends LitElement {
     }
   `;
 
+  private activeDialog: Dialog | null = null;
   private toasts: Toast[] = [];
   private readonly toastTimers = new Set<number>();
 
   disconnectedCallback(): void {
     this.toastTimers.forEach((timer) => window.clearTimeout(timer));
     this.toastTimers.clear();
+    this.toasts = [];
     super.disconnectedCallback();
   }
 
   openFileDownload(selected: readonly StorageEntry[]): void {
-    this.getFeature('minus115-file-download').openDialog(selected);
+    this.getFeature('minus115-file-download').openDialog({ action: 'download', entries: selected });
+    this.activeDialog = 'files';
+  }
+
+  openExternalPlayback(selected: readonly StorageFile[]): void {
+    this.getFeature('minus115-file-download').openDialog({ action: 'play', entries: selected });
+    this.activeDialog = 'files';
   }
 
   openSettings(): void {
     this.getFeature('minus115-settings-dialog').openDialog();
+    this.activeDialog = 'settings';
+  }
+
+  private handleError(event: CustomEvent<string>): void {
+    this.showNotification('error', event.detail);
+  }
+
+  private dialogClosed(dialog: Dialog): void {
+    if (this.activeDialog === dialog) this.activeDialog = null;
   }
 
   showNotification(kind: NotificationKind, message: string): void {
@@ -110,17 +136,30 @@ export class Minus115App extends LitElement {
     return feature;
   }
 
+  private renderToasts() {
+    return html`
+      <div class="toasts" slot="toasts" aria-live="polite">
+        ${this.toasts.map((toast) => html`<div class="toast ${toast.kind}">${toast.message}</div>`)}
+      </div>
+    `;
+  }
+
   protected render() {
     return html`
-      <minus115-file-download></minus115-file-download>
+      <minus115-file-download
+        @minus-error=${this.handleError}
+        @minus-dialog-closed=${() => this.dialogClosed('files')}
+      >
+        ${this.activeDialog === 'files' ? this.renderToasts() : nothing}
+      </minus115-file-download>
       <minus115-settings-dialog
+        @minus-error=${this.handleError}
+        @minus-dialog-closed=${() => this.dialogClosed('settings')}
         @minus-settings-saved=${() => this.showNotification('success', '设置已保存')}
-      ></minus115-settings-dialog>
-      <div class="toasts" aria-live="polite" aria-atomic="true">
-        ${this.toasts.map(
-          (toast) => html`<div class="toast ${toast.kind}" role="status">${toast.message}</div>`,
-        )}
-      </div>
+      >
+        ${this.activeDialog === 'settings' ? this.renderToasts() : nothing}
+      </minus115-settings-dialog>
+      ${this.activeDialog === null ? this.renderToasts() : nothing}
     `;
   }
 }

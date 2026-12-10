@@ -66,12 +66,16 @@ export const findSelectionDownloadTarget = (): HTMLButtonElement | null => {
   return selectionOverlay ? findButton(selectionOverlay, '下载') : null;
 };
 
-export const mountDownloadMenu = (button: HTMLButtonElement, menu: HTMLElement): (() => void) => {
+export const mountSelectionActions = (
+  button: HTMLButtonElement,
+  downloadMenu: HTMLElement,
+  externalPlay: HTMLElement,
+): (() => void) => {
   const container = button.parentElement;
   const toolbar = container?.parentElement;
   const overlay = toolbar?.parentElement?.parentElement;
   if (!container || !toolbar || !overlay) {
-    throw new ApplicationError('挂载直链下载菜单', '原站下载按钮缺少控制栏容器');
+    throw new ApplicationError('挂载直链和外部播放', '原站下载按钮缺少控制栏容器');
   }
   const display = container.style.display;
   const priority = container.style.getPropertyPriority('display');
@@ -81,9 +85,10 @@ export const mountDownloadMenu = (button: HTMLButtonElement, menu: HTMLElement):
   container.style.setProperty('display', 'none', 'important');
   toolbar.classList.remove('overflow-hidden');
   if (raised) overlay.classList.replace('z-10', 'z-50');
-  container.after(menu);
+  container.after(downloadMenu, externalPlay);
   return () => {
-    menu.remove();
+    downloadMenu.remove();
+    externalPlay.remove();
     container.style.setProperty('display', display, priority);
     if (clipped) toolbar.classList.add('overflow-hidden');
     if (raised) overlay.classList.replace('z-50', 'z-10');

@@ -1,13 +1,14 @@
 import { LitElement, css, html } from 'lit';
-import { errorMessage } from '@/core/errors';
+import { live } from 'lit/directives/live.js';
+import { PLAYER_LABELS, type ExternalPlayerId } from '@/features/player/external-player';
 import { getSettings, saveSettings, type Settings } from '@/features/settings/settings-store';
 import { featureStyles } from '@/ui/feature-styles';
+import { notifyError } from '@/ui/notifications';
 import '@/ui/components/minus-dialog';
 
 class SettingsDialog extends LitElement {
   static properties = {
     draft: { state: true },
-    errorText: { state: true },
     openState: { state: true },
   };
 
@@ -43,11 +44,9 @@ class SettingsDialog extends LitElement {
   ];
 
   private draft = getSettings();
-  private errorText = '';
   private openState = false;
 
   openDialog(): void {
-    this.errorText = '';
     this.draft = getSettings();
     this.openState = true;
   }
@@ -65,7 +64,7 @@ class SettingsDialog extends LitElement {
     try {
       saveSettings(this.draft);
     } catch (error) {
-      this.errorText = errorMessage(error);
+      notifyError(this, error);
       return;
     }
     this.closeDialog();
@@ -77,9 +76,9 @@ class SettingsDialog extends LitElement {
       <minus115-dialog
         .heading=${'115- 设置'}
         .open=${this.openState}
-        .errorMessage=${this.errorText}
         @minus-close=${this.closeDialog}
       >
+        <slot name="toasts" slot="toasts"></slot>
         <div class="settings">
           <h3>aria2</h3>
           <label>
@@ -117,6 +116,58 @@ class SettingsDialog extends LitElement {
             />
           </label>
           <h3>播放器</h3>
+          <label>
+            <span>首选外部播放器</span>
+            <select
+              @change=${(event: Event) => {
+                this.updateDraft({
+                  preferredExternalPlayer: (event.currentTarget as HTMLSelectElement)
+                    .value as ExternalPlayerId,
+                  playerUserAgent: '',
+                });
+              }}
+            >
+              ${Object.entries(PLAYER_LABELS).map(
+                ([id, label]) =>
+                  html`<option
+                    value=${id}
+                    .selected=${live(this.draft.preferredExternalPlayer === id)}
+                    >${label}</option
+                  >`,
+              )}
+            </select>
+          </label>
+          ${this.draft.preferredExternalPlayer === 'custom'
+            ? html`<label>
+                <span>播放器协议（{url} 为编码直链，{rawUrl} 为原始直链）</span>
+                <input
+                  type="text"
+                  placeholder="player://open?url={url}"
+                  .value=${this.draft.playerTemplate}
+                  @input=${(event: Event) =>
+                    this.updateDraft({
+                      playerTemplate: (event.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>`
+            : null}
+          ${this.draft.preferredExternalPlayer !== 'potplayer'
+            ? html`<label>
+                <span>播放器 User-Agent（须与播放请求一致）</span>
+                <input
+                  type="text"
+                  placeholder=${this.draft.preferredExternalPlayer === 'mpv' ||
+                  this.draft.preferredExternalPlayer === 'iina'
+                    ? 'libmpv'
+                    : ''}
+                  .value=${this.draft.playerUserAgent}
+                  @input=${(event: Event) =>
+                    this.updateDraft({
+                      playerUserAgent: (event.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>`
+            : null}
           <label class="toggle">
             <input
               type="checkbox"
@@ -126,7 +177,7 @@ class SettingsDialog extends LitElement {
                   webFullscreen: (event.currentTarget as HTMLInputElement).checked,
                 })}
             />
-            <span>自动进入网页全屏</span>
+            <span>播放器自动网页全屏</span>
           </label>
         </div>
         <div class="actions" slot="footer">

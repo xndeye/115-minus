@@ -64,6 +64,7 @@ export const listFolder = async (
 export const getDownloadLink = async (
   pickCode: string,
   signal: AbortSignal,
+  userAgent = navigator.userAgent,
 ): Promise<DownloadLink> => {
   const operation = '获取文件下载地址';
   const timestamp = Math.floor(Date.now() / 1000);
@@ -76,7 +77,7 @@ export const getDownloadLink = async (
     data: `data=${encodeURIComponent(encoded.data)}`,
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': navigator.userAgent,
+      'User-Agent': userAgent,
     },
   });
   const json = parseObject(body, operation);
@@ -94,8 +95,8 @@ export const getDownloadLink = async (
   }
   const urlObject = requireObject(file, 'url', operation);
   const url = new URL(requireString(urlObject, 'url', operation));
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new ApplicationError(operation, `下载地址协议无效：${url.protocol}`);
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
+    throw new ApplicationError(operation, '下载地址必须是无内嵌凭据的 HTTP 或 HTTPS 链接');
   }
   return { name: requireString(file, 'file_name', operation), url: url.href };
 };
