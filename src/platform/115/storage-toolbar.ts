@@ -7,37 +7,16 @@ const findButton = (root: ParentNode, text: string): HTMLButtonElement | null =>
   return null;
 };
 
-interface UploadControl {
-  button: HTMLButtonElement;
-  anchor: HTMLElement;
-}
-
 export interface SelectionToolbar {
-  menuTemplate: HTMLButtonElement;
-  button: HTMLButtonElement;
   container: HTMLElement;
   toolbar: HTMLElement;
   overlay: HTMLElement;
 }
 
-export const findUploadControl = (): UploadControl | null => {
-  const trigger = document.querySelector<HTMLButtonElement>(
-    'button[data-netdisk-upload-trigger="true"]',
-  );
-  if (trigger) {
-    const group = trigger.parentElement;
-    // 独立下拉容器旁边插入；按钮直接位于原站 flex 工具栏时，紧邻按钮插入。
-    const anchor = group?.matches('.relative:not(.flex):not(.inline-flex)') ? group : trigger;
-    return { button: trigger, anchor };
-  }
-  const inputs = document.querySelectorAll('input[type="file"][multiple]:not([webkitdirectory])');
-  for (const input of inputs) {
-    const controls = input.parentElement;
-    if (!controls?.querySelector(':scope > input[type="file"][webkitdirectory]')) continue;
-    const button = controls.querySelector<HTMLButtonElement>(':scope > button');
-    if (button) return { button, anchor: controls };
-  }
-  return null;
+// 挂在原站文件工具栏的左侧操作区，不依赖具体按钮是否已渲染。
+export const findOfflineToolbar = (): HTMLElement | null => {
+  if (!/^\/storage(?:\/(?:allfiles|netdisk))?\/?$/.test(location.pathname)) return null;
+  return document.querySelector('[data-netdisk-toolbar] > :first-child');
 };
 
 const waitForButton = (
@@ -79,16 +58,13 @@ export const findSelectionToolbar = (): SelectionToolbar | null => {
     ?.closest('.sticky')
     ?.querySelector<HTMLElement>('.absolute.top-0.left-0.right-0');
   if (!overlay) return null;
-  const button = findButton(overlay, '下载');
-  const container = button?.parentElement;
+  const container = findButton(overlay, '下载')?.parentElement;
   const toolbar = container?.parentElement;
-  if (!button || !container || !toolbar) return null;
-  const menuTemplate = findButton(toolbar, '标签') ?? button;
-  return { button, container, toolbar, overlay, menuTemplate };
+  return container && toolbar ? { container, toolbar, overlay } : null;
 };
 
 export const mountSelectionActions = (
-  { button, container, toolbar, overlay, menuTemplate }: SelectionToolbar,
+  { container, toolbar, overlay }: SelectionToolbar,
   downloadMenu: HTMLElement,
   externalPlay: HTMLElement,
 ) => {
@@ -104,9 +80,7 @@ export const mountSelectionActions = (
   return {
     matches(next: SelectionToolbar | null): boolean {
       return (
-        next?.button === button &&
-        next.menuTemplate === menuTemplate &&
-        next.container === container &&
+        next?.container === container &&
         next.toolbar === toolbar &&
         next.overlay === overlay &&
         container.nextElementSibling === downloadMenu &&
@@ -125,18 +99,14 @@ export const mountSelectionActions = (
 
 export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<void> => {
   signal.throwIfAborted();
-  const uploadButton = findUploadControl()?.button;
-  if (!uploadButton) {
-    throw new ApplicationError('打开离线下载', '未找到主页面“上传”按钮');
-  }
-
-  uploadButton.dispatchEvent(
-    new MouseEvent('mouseover', {
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-  const menuButton = await waitForButton('添加云下载', 1_000, signal);
+  // 仅在用户触发时请求原站展开菜单，绝不触发文件选择。
+  const action = '添加云下载';
+  const existing = findButton(document, action);
+  if (existing) return existing.click();
+  const trigger = document.querySelector('[data-netdisk-upload-trigger="true"]');
+  if (!trigger) throw new ApplicationError('打开离线下载', '未找到原站云下载入口');
+  trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  const menuButton = await waitForButton(action, 1_000, signal);
   signal.throwIfAborted();
   menuButton.click();
 };

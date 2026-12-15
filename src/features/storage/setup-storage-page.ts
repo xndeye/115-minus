@@ -12,7 +12,7 @@ import { setupAside } from '@/platform/115/storage-sidebar';
 import {
   findSelectionToolbar,
   findSettingsTarget,
-  findUploadControl,
+  findOfflineToolbar,
   mountSelectionActions,
 } from '@/platform/115/storage-toolbar';
 
@@ -30,7 +30,7 @@ export const setupStoragePage = (signal: AbortSignal): (() => void) => {
     mountApp();
     void app.openSettings().catch((error) => app.showNotification('error', errorMessage(error)));
   });
-  let offlineButton: HTMLElement | null = null;
+  const offlineButton = createOfflineButton(app, signal);
   let selectionActions: ReturnType<typeof mountSelectionActions> | undefined;
 
   const refresh = observePage(() => {
@@ -46,23 +46,16 @@ export const setupStoragePage = (signal: AbortSignal): (() => void) => {
     if (settingsButton.parentElement !== settingsContainer)
       settingsContainer.append(settingsButton);
 
-    const upload = findUploadControl();
-    if (upload) {
-      offlineButton ??= createOfflineButton(app, signal);
-      if (offlineButton.className !== upload.button.className) {
-        offlineButton.className = upload.button.className;
-      }
-      if (upload.anchor.nextElementSibling !== offlineButton) upload.anchor.after(offlineButton);
-    } else {
-      offlineButton?.remove();
-    }
+    const toolbar = findOfflineToolbar();
+    if (toolbar && offlineButton.parentElement !== toolbar) toolbar.append(offlineButton);
+    if (!toolbar) offlineButton.remove();
 
     const target = hasSelectedFiles() ? findSelectionToolbar() : null;
     if (selectionActions?.matches(target)) return;
     selectionActions?.unmount();
     selectionActions = undefined;
     if (target) {
-      const { menu, play } = createSelectionActions(target, app, signal);
+      const { menu, play } = createSelectionActions(app, signal);
       selectionActions = mountSelectionActions(target, menu, play);
     }
   }, signal);
@@ -84,7 +77,7 @@ export const setupStoragePage = (signal: AbortSignal): (() => void) => {
     () => {
       app.remove();
       settingsButton.remove();
-      offlineButton?.remove();
+      offlineButton.remove();
       selectionActions?.unmount();
     },
     { once: true },

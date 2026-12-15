@@ -56,12 +56,12 @@ export const findFileFromDownloadAction = (target: Element): StorageEntry | null
   const props = findPageFileProps(target);
   if (!props) return null;
   const targets = props.target_files;
-  if (Array.isArray(targets)) {
-    return targets.length === 1 ? readStorageEntry(targets[0]) : null;
-  }
-  const entry = readStorageEntry(props.file);
   const row = target.closest<HTMLElement>('.file-list-item[data-file-id]');
-  return row?.dataset.fileId === entry.id ? entry : null;
+  const hasTargets = Array.isArray(targets);
+  if (hasTargets ? targets.length !== 1 : !row) return null;
+  const entry = readStorageEntry(hasTargets ? targets[0] : props.file);
+  // 行内操作也可能携带菜单数据，不能跳过虚拟列表复用后的文件 ID 核对。
+  return !row || row.dataset.fileId === entry.id ? entry : null;
 };
 
 export const getFileFromDownloadAction = (target: Element): StorageEntry => {
