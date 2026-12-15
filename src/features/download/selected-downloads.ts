@@ -1,5 +1,5 @@
 import { ApplicationError } from '@/core/errors';
-import { CONCURRENCY, processFiles, type TransferResult } from '@/features/download/file-batch';
+import { processFiles, type TransferResult } from '@/features/download/file-batch';
 import { startBrowserDownload } from '@/features/download/browser-download';
 import { getDownloadLink, listFolder, type DownloadLink } from '@/platform/115/download-api';
 import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
@@ -23,11 +23,9 @@ const collectFiles = async (
   };
 
   selected.forEach(collect);
-  for (let offset = 0; offset < directories.length; ) {
-    const batch = directories.slice(offset, offset + CONCURRENCY);
-    const pages = await Promise.all(batch.map((id) => listFolder(id, signal)));
-    offset += batch.length;
-    for (const page of pages) page.forEach(collect);
+  for (const id of directories) {
+    const entries = await listFolder(id, signal);
+    entries.forEach(collect);
   }
   return [...files.values()];
 };

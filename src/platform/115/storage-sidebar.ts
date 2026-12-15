@@ -1,5 +1,3 @@
-import '@/platform/115/storage-sidebar.css';
-
 interface AsideItem {
   href: string;
   icon: string;

@@ -19,39 +19,6 @@ export const findOfflineToolbar = (): HTMLElement | null => {
   return document.querySelector('[data-netdisk-toolbar] > :first-child');
 };
 
-const waitForButton = (
-  text: string,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<HTMLButtonElement> =>
-  new Promise((resolve, reject) => {
-    signal.throwIfAborted();
-    const cleanup = (): void => {
-      observer.disconnect();
-      window.clearTimeout(timeoutId);
-      signal.removeEventListener('abort', abort);
-    };
-    const check = (): void => {
-      const button = findButton(document, text);
-      if (button) {
-        cleanup();
-        resolve(button);
-      }
-    };
-    const abort = (): void => {
-      cleanup();
-      reject(signal.reason);
-    };
-    const observer = new MutationObserver(check);
-    const timeoutId = window.setTimeout(() => {
-      cleanup();
-      reject(new ApplicationError('打开离线下载', `等待官方“${text}”入口超时`));
-    }, timeoutMs);
-    observer.observe(document.body, { childList: true, subtree: true });
-    signal.addEventListener('abort', abort, { once: true });
-    check();
-  });
-
 export const findSelectionToolbar = (): SelectionToolbar | null => {
   const overlay = document
     .querySelector('.file-list-wrap')
@@ -97,18 +64,11 @@ export const mountSelectionActions = (
   };
 };
 
-export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<void> => {
+export const openOfficialOfflineDownload = (signal: AbortSignal): void => {
   signal.throwIfAborted();
-  // 仅在用户触发时请求原站展开菜单，绝不触发文件选择。
-  const action = '添加云下载';
-  const existing = findButton(document, action);
-  if (existing) return existing.click();
-  const trigger = document.querySelector('[data-netdisk-upload-trigger="true"]');
-  if (!trigger) throw new ApplicationError('打开离线下载', '未找到原站云下载入口');
-  trigger.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-  const menuButton = await waitForButton(action, 1_000, signal);
-  signal.throwIfAborted();
-  menuButton.click();
+  const button = findButton(document, '添加云下载');
+  if (!button) throw new ApplicationError('打开离线下载', '未找到原站“添加云下载”入口');
+  button.click();
 };
 
 export const findSettingsTarget = (): HTMLElement | null =>

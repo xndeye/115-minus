@@ -1,6 +1,5 @@
 import { LitElement, css, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
-import { CONCURRENCY } from '@/features/download/file-batch';
 import { downloadFileInBrowser } from '@/features/download/browser-download';
 import { downloadSelectedInBrowser } from '@/features/download/selected-downloads';
 import { downloadPlaybackPlaylist, playExternally } from '@/features/player/external-playback';
@@ -76,8 +75,6 @@ class FileDownloadDialog extends LitElement {
 
   private selection: FileSelection = { action: 'download', entries: [] };
   private readonly pendingCodes = new Set<string>();
-  private activeDirectoryRequests = 0;
-  private readonly directoryWaiters: Array<() => void> = [];
   // 未记录表示未加载，null 表示加载中，空数组表示空目录。
   private readonly directoryEntries = new Map<string, StorageEntry[] | null>();
   private openState = false;
@@ -85,11 +82,8 @@ class FileDownloadDialog extends LitElement {
   private controller = new AbortController();
 
   openDialog(selection: FileSelection): void {
-    this.controller.abort();
+    this.closeDialog();
     this.controller = new AbortController();
-    this.batchPending = false;
-    this.pendingCodes.clear();
-    this.directoryEntries.clear();
     this.selection = selection;
     this.openState = true;
   }
@@ -101,23 +95,11 @@ class FileDownloadDialog extends LitElement {
 
   private closeDialog(): void {
     this.controller.abort();
+    this.selection = { action: 'download', entries: [] };
+    this.pendingCodes.clear();
+    this.directoryEntries.clear();
+    this.batchPending = false;
     this.openState = false;
-  }
-
-  private async listDirectory(directoryId: string, signal: AbortSignal): Promise<StorageEntry[]> {
-    if (this.activeDirectoryRequests >= CONCURRENCY) {
-      await new Promise<void>((resolve) => this.directoryWaiters.push(resolve));
-    } else {
-      this.activeDirectoryRequests += 1;
-    }
-    try {
-      signal.throwIfAborted();
-      return await listFolder(directoryId, signal);
-    } finally {
-      const next = this.directoryWaiters.shift();
-      if (next) next();
-      else this.activeDirectoryRequests -= 1;
-    }
   }
 
   private async loadDirectory(event: Event, node: StorageDirectory): Promise<void> {
@@ -129,7 +111,7 @@ class FileDownloadDialog extends LitElement {
     this.directoryEntries.set(node.id, null);
     this.requestUpdate();
     try {
-      const children = await this.listDirectory(node.id, signal);
+      const children = await listFolder(node.id, signal);
       signal.throwIfAborted();
       this.directoryEntries.set(node.id, children);
       this.requestUpdate();

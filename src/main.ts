@@ -4,7 +4,9 @@ import {
   redirectLegacyStoragePage,
 } from '@/features/storage/storage-page-defaults';
 import { setupStoragePage } from '@/features/storage/setup-storage-page';
-import '@/features/ad-block/ad-block.css';
+import controlsCss from '@/features/storage/storage-page-controls.css?raw';
+import sidebarCss from '@/platform/115/storage-sidebar.css?raw';
+import adBlockCss from '@/features/ad-block/ad-block.css?raw';
 
 type PageSetup = (signal: AbortSignal) => () => void;
 
@@ -61,4 +63,6 @@ const setupNavigation = (): void => {
   }
 };
 
+// 直接注入原始样式，避免构建插件生成压缩的 CSS 注入脚本。
+GM_addStyle([controlsCss, sidebarCss, adBlockCss].join('\n'));
 setupNavigation();

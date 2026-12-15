@@ -16,13 +16,12 @@ import {
 import { openOfficialOfflineDownload } from '@/platform/115/storage-toolbar';
 import type { TransferResult } from '@/features/download/file-batch';
 import type { StorageEntry } from '@/platform/115/storage-entry';
-import '@/features/storage/storage-page-controls.css';
 
 const runButtonAction = async (
   button: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
-  action: () => Promise<void>,
+  action: () => void | Promise<void>,
 ): Promise<void> => {
   if (button.disabled || signal.aborted) return;
   button.disabled = true;
