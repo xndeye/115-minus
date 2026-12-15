@@ -7,6 +7,54 @@ const findButton = (root: ParentNode, text: string): HTMLButtonElement | null =>
   return null;
 };
 
+const findUploadButton = (root: ParentNode): HTMLButtonElement | null => {
+  const inputs = root.querySelectorAll<HTMLInputElement>(
+    'input[type="file"][multiple]:not([webkitdirectory])',
+  );
+  for (const input of inputs) {
+    const container = input.parentElement;
+    const directoryInput = container?.querySelector(':scope > input[type="file"][webkitdirectory]');
+    const button = container?.querySelector(':scope > button');
+    if (directoryInput && button instanceof HTMLButtonElement) {
+      return button;
+    }
+  }
+  return null;
+};
+
+const waitForButton = (
+  text: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<HTMLButtonElement> =>
+  new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const cleanup = (): void => {
+      observer.disconnect();
+      window.clearTimeout(timeoutId);
+      signal.removeEventListener('abort', abort);
+    };
+    const check = (): void => {
+      const button = findButton(document, text);
+      if (button) {
+        cleanup();
+        resolve(button);
+      }
+    };
+    const abort = (): void => {
+      cleanup();
+      reject(signal.reason);
+    };
+    const observer = new MutationObserver(check);
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new ApplicationError('打开离线下载', `等待官方“${text}”入口超时`));
+    }, timeoutMs);
+    observer.observe(document.body, { childList: true, subtree: true });
+    signal.addEventListener('abort', abort, { once: true });
+    check();
+  });
+
 export interface SelectionToolbar {
   container: HTMLElement;
   toolbar: HTMLElement;
@@ -64,11 +112,22 @@ export const mountSelectionActions = (
   };
 };
 
-export const openOfficialOfflineDownload = (signal: AbortSignal): void => {
+export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<void> => {
   signal.throwIfAborted();
-  const button = findButton(document, '添加云下载');
-  if (!button) throw new ApplicationError('打开离线下载', '未找到原站“添加云下载”入口');
-  button.click();
+  const uploadButton = findUploadButton(document);
+  if (!uploadButton) {
+    throw new ApplicationError('打开离线下载', '未找到主页面“上传”按钮');
+  }
+
+  uploadButton.dispatchEvent(
+    new MouseEvent('mouseover', {
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  const menuButton = await waitForButton('添加云下载', 1_000, signal);
+  signal.throwIfAborted();
+  menuButton.click();
 };
 
 export const findSettingsTarget = (): HTMLElement | null =>

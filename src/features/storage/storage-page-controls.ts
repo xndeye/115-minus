@@ -21,7 +21,7 @@ const runButtonAction = async (
   button: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
-  action: () => void | Promise<void>,
+  action: () => Promise<void>,
 ): Promise<void> => {
   if (button.disabled || signal.aborted) return;
   button.disabled = true;
