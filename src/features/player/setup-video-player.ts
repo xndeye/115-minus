@@ -1,155 +1,41 @@
 import { getSettings } from '@/features/settings/settings-store';
 import { observePage } from '@/core/dom';
 
-const VOLUME_CONTROLS_SELECTOR = '[class~="group/volume"]';
-const MUTED_STORAGE_KEY = 'video-muted';
-const VOLUME_STORAGE_KEY = 'video-volume';
-const DEFAULT_MUTED = false;
-const DEFAULT_VOLUME = 1;
-
-type VolumeProperty = 'muted' | 'volume';
-
-const readStoredMuted = (): boolean => {
-  const stored = GM_getValue<unknown>(MUTED_STORAGE_KEY, DEFAULT_MUTED);
-  return typeof stored === 'boolean' ? stored : DEFAULT_MUTED;
-};
-
-const readStoredVolume = (): number => {
-  const stored = GM_getValue<unknown>(VOLUME_STORAGE_KEY, DEFAULT_VOLUME);
-  return typeof stored === 'number' && stored >= 0 && stored <= 1 ? stored : DEFAULT_VOLUME;
-};
-
-const resolvePlayer = (video: HTMLVideoElement): HTMLElement => {
-  const player = video.parentElement;
-  if (!player) {
-    throw new Error('115- 初始化播放器失败：video 元素缺少播放器容器');
-  }
-  return player;
-};
-
-const resolveVolumeProperty = (event: Event, player: HTMLElement): VolumeProperty | null => {
-  const target = event.target;
-  if (!(target instanceof Element)) {
-    return null;
-  }
-
-  if (event instanceof KeyboardEvent) {
-    if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      (target instanceof HTMLElement && target.isContentEditable)
-    ) {
-      return null;
-    }
-    switch (event.key.toLowerCase()) {
-      case 'arrowup':
-      case 'arrowdown':
-        return 'volume';
-      case 'm':
-        return 'muted';
-      default:
-        return null;
-    }
-  }
-
-  const controls = target.closest(VOLUME_CONTROLS_SELECTOR);
-  if (!controls || !player.contains(controls)) {
-    return null;
-  }
-  if (event.type === 'input' && target instanceof HTMLInputElement && target.type === 'range') {
-    return 'volume';
-  }
-  if (event.type === 'click' && target.closest('button')) {
-    return 'muted';
-  }
-  return null;
-};
-
-const setupVolumeMemory = (
-  video: HTMLVideoElement,
-  signal: AbortSignal,
-  refresh: () => void,
-): void => {
-  const player = resolvePlayer(video);
-  video.muted = readStoredMuted();
-  video.volume = readStoredVolume();
-  const syncVolume = (): void => {
-    video.dispatchEvent(new Event('volumechange'));
-  };
-  video.addEventListener(
-    'loadedmetadata',
-    () => {
-      syncVolume();
-      refresh();
-    },
-    { signal },
-  );
-  if (video.readyState >= HTMLMediaElement.HAVE_METADATA) syncVolume();
-
-  const remember = (event: Event): void => {
-    if (!event.isTrusted || !video.isConnected) {
-      return;
-    }
-    const property = resolveVolumeProperty(event, player);
-    if (!property) {
-      return;
-    }
-    const previous = video[property];
-    // 等原站处理完本次交互，只保存用户操作的属性，排除原站自动静音。
-    window.setTimeout(() => {
-      if (
-        signal.aborted ||
-        !video.isConnected ||
-        (event instanceof KeyboardEvent && !event.defaultPrevented)
-      ) {
-        return;
-      }
-      const value = video[property];
-      if (value !== previous) {
-        GM_setValue(property === 'muted' ? MUTED_STORAGE_KEY : VOLUME_STORAGE_KEY, value);
-      }
-    }, 0);
-  };
-
-  window.addEventListener('input', remember, { capture: true, signal });
-  window.addEventListener('click', remember, { capture: true, signal });
-  window.addEventListener('keydown', remember, { capture: true, signal });
-};
+const MUTED_KEY = 'video-muted';
+const VOLUME_KEY = 'video-volume';
 
 export const setupVideoPlayer = (signal: AbortSignal): (() => void) => {
   let video: HTMLVideoElement | null = null;
-  let videoController: AbortController | null = null;
-  let fullscreenPending = getSettings().webFullscreen;
 
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (
-        event.isTrusted &&
-        !(event.target instanceof HTMLInputElement) &&
-        !(event.target instanceof HTMLTextAreaElement) &&
-        (event.key.toLowerCase() === 'w' || event.key === 'Escape')
-      )
-        fullscreenPending = false;
-    },
-    { capture: true, signal },
-  );
-
-  const refresh = observePage(() => {
+  return observePage(() => {
     const current = document.querySelector('video');
-    if (current !== video) {
-      videoController?.abort();
-      video = current;
-      videoController = video ? new AbortController() : null;
-      if (video && videoController) setupVolumeMemory(video, videoController.signal, refresh);
+    if (!current || current === video) return;
+    video = current;
+
+    // 元数据加载后恢复音量，此时原站 UI 已就绪，会收到真实的 volumechange。
+    const restore = (): void => {
+      current.muted = GM_getValue<boolean>(MUTED_KEY, false);
+      current.volume = GM_getValue<number>(VOLUME_KEY, 1);
+      current.addEventListener(
+        'volumechange',
+        () => {
+          GM_setValue(MUTED_KEY, current.muted);
+          GM_setValue(VOLUME_KEY, current.volume);
+        },
+        { signal },
+      );
+    };
+    if (current.readyState >= HTMLMediaElement.HAVE_METADATA) restore();
+    else current.addEventListener('loadedmetadata', restore, { once: true, signal });
+
+    // 新播放器出现时自动网页全屏。
+    if (
+      !getSettings().webFullscreen ||
+      current.parentElement?.classList.contains('fixed') ||
+      document.fullscreenElement
+    ) {
+      return;
     }
-    if (!video || !fullscreenPending || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
-    fullscreenPending = false;
-    if (resolvePlayer(video).classList.contains('fixed') || document.fullscreenElement) return;
-    // 原站页面级 W 快捷键直接更新全屏状态，无需等待控制栏。
-    const event = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', cancelable: true });
-    window.dispatchEvent(event);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', cancelable: true }));
   }, signal);
-  signal.addEventListener('abort', () => videoController?.abort(), { once: true });
-  return refresh;
 };
