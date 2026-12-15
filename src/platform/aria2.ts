@@ -23,8 +23,8 @@ export const addAria2Uri = async (
   const operation = `推送“${link.name}”到 aria2`;
   const options = { out: link.name, 'user-agent': navigator.userAgent };
   const params = config.secret
-    ? [`token:${config.secret}`, [link.url], options]
-    : [[link.url], options];
+    ? [`token:${config.secret}`, [link.url.href], options]
+    : [[link.url.href], options];
   const body = await requestText({
     operation,
     method: 'POST',

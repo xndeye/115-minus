@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import monkey from 'vite-plugin-monkey';
 
 export default defineConfig({
+  build: { minify: false, cssMinify: false },
   plugins: [
     monkey({
       entry: 'src/main.ts',

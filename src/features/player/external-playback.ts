@@ -1,12 +1,10 @@
-import { ApplicationError, errorMessage } from '@/core/errors';
+import { ApplicationError } from '@/core/errors';
 import { startBrowserDownload } from '@/features/download/browser-download';
-import type { TransferResult } from '@/features/download/selected-downloads';
+import { processFiles, type TransferResult } from '@/features/download/file-batch';
 import { buildPlayerUrl, getExternalPlayerUserAgent } from '@/features/player/external-player';
 import { getSettings } from '@/features/settings/settings-store';
 import { getDownloadLink, type DownloadLink } from '@/platform/115/download-api';
 import type { StorageFile } from '@/platform/115/storage-entry';
-
-const PLAYLIST_CONCURRENCY = 4;
 
 let prepared: { key: string; playerUrl: string; expiresAt: number } | undefined;
 
@@ -16,7 +14,7 @@ const getPlaybackLink = async (
   signal: AbortSignal,
 ): Promise<DownloadLink> => {
   const link = await getDownloadLink(pickCode, signal, userAgent);
-  if (new URL(link.url).searchParams.get('f') === '3') {
+  if (link.url.searchParams.get('f') === '3') {
     throw new ApplicationError('外部播放', '115 返回的直链需要浏览器会话');
   }
   return link;
@@ -32,7 +30,7 @@ export const playExternally = async (pickCode: string, signal: AbortSignal): Pro
     playerUrl = prepared.playerUrl;
   } else {
     const { url } = await getPlaybackLink(pickCode, userAgent, signal);
-    playerUrl = buildPlayerUrl(preferredExternalPlayer, url, playerTemplate);
+    playerUrl = buildPlayerUrl(preferredExternalPlayer, url.href, playerTemplate);
   }
   signal.throwIfAborted();
   if (navigator.userActivation?.isActive === false) {
@@ -50,23 +48,16 @@ export const downloadPlaybackPlaylist = async (
   const { preferredExternalPlayer, playerUserAgent } = getSettings();
   const userAgent = getExternalPlayerUserAgent(preferredExternalPlayer, playerUserAgent);
   const entries: string[] = [];
-  const failed: TransferResult['failed'] = [];
-  for (let offset = 0; offset < files.length; offset += PLAYLIST_CONCURRENCY) {
-    const batch = files.slice(offset, offset + PLAYLIST_CONCURRENCY);
-    const results = await Promise.allSettled(
-      batch.map((file) => getPlaybackLink(file.pickCode, userAgent, signal)),
-    );
-    signal.throwIfAborted();
-    for (const [index, result] of results.entries()) {
-      if (result.status === 'fulfilled') {
-        const { name, url } = result.value;
-        const title = name.replace(/[\r\n]/g, ' ');
-        entries.push(`#EXTINF:-1,${title}\n#EXTVLCOPT:http-user-agent=${userAgent}\n${url}`);
-      } else {
-        failed.push({ file: batch[index]!, message: errorMessage(result.reason) });
-      }
-    }
-  }
+  const summary = await processFiles(
+    files,
+    signal,
+    (file) => getPlaybackLink(file.pickCode, userAgent, signal),
+    ({ name, url }) => {
+      const title = name.replace(/[\r\n]/g, ' ');
+      entries.push(`#EXTINF:-1,${title}\n#EXTVLCOPT:http-user-agent=${userAgent}\n${url.href}`);
+    },
+  );
+  signal.throwIfAborted();
   if (entries.length) {
     const playlist = `#EXTM3U\n${entries.join('\n')}\n`;
     const blobUrl = URL.createObjectURL(
@@ -75,5 +66,5 @@ export const downloadPlaybackPlaylist = async (
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1_000);
     startBrowserDownload(blobUrl, '115-外部播放.m3u');
   }
-  return { succeeded: entries.length, failed };
+  return summary;
 };

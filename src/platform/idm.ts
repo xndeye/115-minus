@@ -31,7 +31,7 @@ const readExtension = (filename: string): string => {
 const createRequestBody = (sequence: number, link: DownloadLink, size: number): string => {
   const fields = [
     encodeField(4, readExtension(link.name)),
-    encodeField(6, link.url),
+    encodeField(6, link.url.href),
     encodeField(7, window.location.origin),
     encodeField(11, `User-Agent: ${navigator.userAgent}\n`),
     encodeField(100, link.name),

@@ -1,21 +1,10 @@
-import { ApplicationError, errorMessage } from '@/core/errors';
+import { ApplicationError } from '@/core/errors';
+import { processFiles, type TransferResult } from '@/features/download/file-batch';
 import { startBrowserDownload } from '@/features/download/browser-download';
 import { getDownloadLink, listFolder, type DownloadLink } from '@/platform/115/download-api';
 import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
 import { addAria2Uri, validateAria2RpcUrl, type Aria2Config } from '@/platform/aria2';
 import { addIdmDownload, validateIdmClientId, type IdmConfig } from '@/platform/idm';
-
-interface TransferFailure {
-  file: StorageFile;
-  message: string;
-}
-
-export interface TransferResult {
-  succeeded: number;
-  failed: TransferFailure[];
-}
-
-const CONCURRENCY = 4;
 
 const collectFiles = async (
   selected: readonly StorageEntry[],
@@ -34,11 +23,9 @@ const collectFiles = async (
   };
 
   selected.forEach(collect);
-  for (let offset = 0; offset < directories.length; ) {
-    const batch = directories.slice(offset, offset + CONCURRENCY);
-    const pages = await Promise.all(batch.map((id) => listFolder(id, signal)));
-    offset += batch.length;
-    for (const page of pages) page.forEach(collect);
+  for (const id of directories) {
+    const entries = await listFolder(id, signal);
+    entries.forEach(collect);
   }
   return [...files.values()];
 };
@@ -51,31 +38,18 @@ const processSelected = async (
   if (selected.length === 0) throw new ApplicationError('批量下载', '请选择文件或文件夹');
 
   const files = await collectFiles(selected, signal);
-  const failed: TransferFailure[] = [];
-  for (let offset = 0; offset < files.length; offset += CONCURRENCY) {
-    const batch = files.slice(offset, offset + CONCURRENCY);
-    const results = await Promise.allSettled(
-      batch.map(async (file) => {
-        const link = await getDownloadLink(file.pickCode, signal);
-        signal.throwIfAborted();
-        return submit(link, file);
-      }),
-    );
+  return processFiles(files, signal, async (file) => {
+    const link = await getDownloadLink(file.pickCode, signal);
     signal.throwIfAborted();
-    for (const [index, result] of results.entries()) {
-      if (result.status === 'rejected') {
-        failed.push({ file: batch[index]!, message: errorMessage(result.reason) });
-      }
-    }
-  }
-  return { succeeded: files.length - failed.length, failed };
+    return submit(link, file);
+  });
 };
 
 export const downloadSelectedInBrowser = (
   selected: readonly StorageEntry[],
   signal: AbortSignal,
 ): Promise<TransferResult> =>
-  processSelected(selected, (link) => startBrowserDownload(link.url, link.name), signal);
+  processSelected(selected, (link) => startBrowserDownload(link.url.href, link.name), signal);
 
 export const pushSelectedToAria2 = async (
   selected: readonly StorageEntry[],

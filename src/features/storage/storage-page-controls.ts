@@ -1,11 +1,8 @@
 import { html, render } from 'lit';
+import type { Minus115App } from '@/app/minus115-app';
 import { errorMessage } from '@/core/errors';
 import { downloadFileInBrowser } from '@/features/download/browser-download';
-import {
-  pushSelectedToAria2,
-  pushSelectedToIdm,
-  type TransferResult,
-} from '@/features/download/selected-downloads';
+import { pushSelectedToAria2, pushSelectedToIdm } from '@/features/download/selected-downloads';
 import { playExternally } from '@/features/player/external-playback';
 import { getAria2Config, getSettings } from '@/features/settings/settings-store';
 import {
@@ -17,17 +14,27 @@ import {
   getSelectedFiles,
 } from '@/platform/115/storage-selection';
 import { openOfficialOfflineDownload } from '@/platform/115/storage-toolbar';
-import type { NotificationKind } from '@/ui/notifications';
-import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
+import type { TransferResult } from '@/features/download/file-batch';
+import type { StorageEntry } from '@/platform/115/storage-entry';
 
-export interface StoragePageActions {
-  openFileDownload(selected: readonly StorageEntry[]): void;
-  openExternalPlayback(selected: readonly StorageFile[]): void;
-  openSettings(): void;
-  showNotification(kind: NotificationKind, message: string): void;
-}
+const runButtonAction = async (
+  button: HTMLButtonElement,
+  app: Minus115App,
+  signal: AbortSignal,
+  action: () => Promise<void>,
+): Promise<void> => {
+  if (button.disabled || signal.aborted) return;
+  button.disabled = true;
+  try {
+    await action();
+  } catch (error) {
+    if (!signal.aborted) app.showNotification('error', errorMessage(error));
+  } finally {
+    button.disabled = false;
+  }
+};
 
-export const createSettingsButton = (app: StoragePageActions): HTMLButtonElement => {
+export const createSettingsButton = (openSettings: () => void): HTMLButtonElement => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className =
@@ -62,207 +69,136 @@ export const createSettingsButton = (app: StoragePageActions): HTMLButtonElement
     `,
     button,
   );
-  button.addEventListener('click', () => app.openSettings());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    openSettings();
+  });
   button.id = 'minus115-settings';
   return button;
 };
 
-const findToolbarButtonTemplate = (target: HTMLElement): HTMLButtonElement | null => {
-  for (const item of Array.from(target.children).reverse()) {
-    const button =
-      item instanceof HTMLButtonElement
-        ? item
-        : item.querySelector<HTMLButtonElement>(':scope > button');
-    if (button && !button.id.startsWith('minus115-')) {
-      return button;
-    }
-  }
-  return null;
+const createIcon = (classes: string): HTMLElement => {
+  const icon = document.createElement('i');
+  icon.className = classes;
+  icon.setAttribute('aria-hidden', 'true');
+  return icon;
 };
 
-export const createOfflineButton = (
-  target: HTMLElement,
-  app: StoragePageActions,
-  signal: AbortSignal,
-): HTMLButtonElement => {
-  const source = findToolbarButtonTemplate(target);
-  if (!source) {
-    throw new Error('115- 创建离线下载按钮失败：控制栏中没有模板按钮');
-  }
-
-  const button = source.cloneNode(true) as HTMLButtonElement;
-  const label = document.createElement('span');
-  const icon = document.createElement('i');
-  icon.className = 'icon-operate black ifo-linktask';
-  label.textContent = '离线下载';
-  button.replaceChildren(icon, label);
-  button.disabled = false;
-  button.removeAttribute('aria-expanded');
-  button.removeAttribute('aria-haspopup');
-  button.removeAttribute('aria-label');
-  button.removeAttribute('title');
+export const createOfflineButton = (app: Minus115App, signal: AbortSignal): HTMLButtonElement => {
+  const button = document.createElement('button');
   button.id = 'minus115-offline';
   button.type = 'button';
-  button.addEventListener('click', () => {
-    if (button.disabled) {
-      return;
-    }
-    button.disabled = true;
-    void openOfficialOfflineDownload(signal)
-      .catch((error: unknown) => {
-        if (signal.aborted) return;
-        console.error('115- 打开官方离线下载弹窗失败', { error });
-        app.showNotification('error', errorMessage(error));
-      })
-      .finally(() => {
-        button.disabled = false;
-      });
+  button.className =
+    'flex items-center gap-1 px-3 h-8 text-sm rounded-[4px] transition-colors bg-[var(--color-theme)] text-white hover:brightness-95';
+  const label = document.createElement('span');
+  label.textContent = '离线下载';
+  button.append(createIcon('icon-operate ifo-linktask'), label);
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void runButtonAction(button, app, signal, () => openOfficialOfflineDownload(signal));
   });
   return button;
 };
 
-const bindTransferAction = (
-  button: HTMLButtonElement,
-  app: StoragePageActions,
-  labelText: string,
-  action: (files: StorageEntry[]) => Promise<TransferResult>,
-  signal: AbortSignal,
-): void => {
-  const label = button.querySelector<HTMLSpanElement>(':scope > span');
-  if (!label) {
-    throw new Error(`115- 绑定“${labelText}”失败：按钮缺少文字节点`);
-  }
-  button.addEventListener('click', async () => {
-    if (button.disabled) return;
-    button.disabled = true;
-    label.textContent = '处理中…';
-    try {
-      const result = await action(getSelectedFiles());
-      if (signal.aborted) return;
-      const failure = result.failed[0];
-      if (failure) {
-        app.showNotification(
-          'error',
-          `${labelText} 已成功 ${result.succeeded} 个，失败 ${result.failed.length} 个。${failure.file.name}：${failure.message}`,
-        );
-      } else {
-        app.showNotification('success', `${labelText} 已处理 ${result.succeeded} 个文件`);
-      }
-    } catch (error) {
-      if (!signal.aborted) app.showNotification('error', errorMessage(error));
-    } finally {
-      button.disabled = false;
-      label.textContent = labelText;
-    }
-  });
-};
-
-const createMenuButton = (id: string, labelText: string): HTMLButtonElement => {
+const createMenuButton = (id: string, label: string): HTMLButtonElement => {
   const button = document.createElement('button');
   button.id = id;
   button.type = 'button';
   button.className =
     'w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2';
-  const label = document.createElement('span');
-  label.textContent = labelText;
-  button.append(label);
+  button.textContent = label;
   return button;
 };
 
-const runBrowserDownload = (
-  button: HTMLButtonElement,
-  pickCode: string,
-  app: StoragePageActions,
+const createTransferButton = (
+  id: string,
+  label: string,
+  app: Minus115App,
   signal: AbortSignal,
-): void => {
-  if (button.disabled) {
-    return;
-  }
-  button.disabled = true;
-  void downloadFileInBrowser(pickCode, signal)
-    .catch((error: unknown) => {
-      if (signal.aborted) return;
-      console.error('115- 浏览器下载失败', { error });
-      app.showNotification('error', errorMessage(error));
-    })
-    .finally(() => {
-      button.disabled = false;
-    });
+  transfer: (files: StorageEntry[]) => Promise<TransferResult>,
+): HTMLButtonElement => {
+  const button = createMenuButton(id, label);
+  button.addEventListener('click', () =>
+    runButtonAction(button, app, signal, async () => {
+      button.textContent = '处理中…';
+      try {
+        const { succeeded, failed, firstError } = await transfer(getSelectedFiles());
+        if (signal.aborted) return;
+        if (firstError) {
+          app.showNotification(
+            'error',
+            `${label} 已成功 ${succeeded} 个，失败 ${failed} 个。${firstError}`,
+          );
+        } else {
+          app.showNotification('success', `${label} 已处理 ${succeeded} 个文件`);
+        }
+      } finally {
+        button.textContent = label;
+      }
+    }),
+  );
+  return button;
 };
 
-const handleSelectedBrowserDownload = (
+const handleBrowserDownload = (
   button: HTMLButtonElement,
-  app: StoragePageActions,
+  app: Minus115App,
   signal: AbortSignal,
-): void => {
-  try {
-    const selected = getSelectedFiles();
-    const file = selected[0];
-    if (selected.length === 1 && file && !file.isDirectory) {
-      runBrowserDownload(button, file.pickCode, app, signal);
-      return;
+  readEntries: () => StorageEntry[],
+): Promise<void> =>
+  runButtonAction(button, app, signal, async () => {
+    const entries = readEntries();
+    const file = entries[0];
+    if (!file) throw new Error('请选择需要下载的文件或文件夹');
+    if (entries.length === 1 && !file.isDirectory) {
+      await downloadFileInBrowser(file.pickCode, signal);
+    } else {
+      app.openFileDownload(entries);
     }
-    if (selected.length === 0) throw new Error('请选择需要下载的文件或文件夹');
-    app.openFileDownload(selected);
-  } catch (error) {
-    console.error('115- 读取选中文件失败', { error });
-    app.showNotification('error', errorMessage(error));
-  }
-};
+  });
 
-export const createSelectionDownload = (
-  template: HTMLButtonElement,
-  app: StoragePageActions,
+const SELECTION_BUTTON_CLASS =
+  'flex items-center px-3 py-[5px] text-theme hover:bg-[#F7F9FA] transition-colors whitespace-nowrap flex-shrink-0';
+
+const populateSelectionDownload = (
+  wrapper: HTMLDivElement,
+  app: Minus115App,
   signal: AbortSignal,
-): HTMLDivElement => {
-  const wrapper = document.createElement('div');
-  wrapper.className = template.parentElement?.className || 'relative';
+): void => {
+  const separator = document.createElement('div');
+  separator.className = 'absolute left-0 top-0 bg-[#E8E9EA]';
+  separator.style.cssText = 'width: 1px; height: 100%';
+  separator.setAttribute('aria-hidden', 'true');
 
-  const trigger = template.cloneNode(true) as HTMLButtonElement;
+  const trigger = document.createElement('button');
   trigger.id = 'minus115-download';
   trigger.type = 'button';
-  trigger.disabled = false;
-  trigger.removeAttribute('aria-label');
-  trigger.removeAttribute('title');
-  trigger.classList.add('gap-1');
-  const icon = trigger.querySelector<HTMLElement>(':scope > i');
-  if (icon) {
-    icon.className = 'icon-operate ifo-download';
-  }
-  const labels = Array.from(trigger.querySelectorAll<HTMLSpanElement>(':scope > span'));
-  const label = labels.at(-1);
-  if (!label) {
-    throw new Error('115- 创建直链按钮失败：模板按钮缺少文字节点');
-  }
+  trigger.className = SELECTION_BUTTON_CLASS;
+  trigger.style.cssText = 'font-size: 14px; font-weight: 500';
+
+  const iconSlot = document.createElement('span');
+  iconSlot.className = 'flex items-center';
+  iconSlot.style.marginRight = '5px';
+  iconSlot.append(createIcon('icon-operate blue ifo-download'));
+  const label = document.createElement('span');
   label.textContent = '直链';
-  const arrow =
-    trigger.querySelector<HTMLImageElement>(':scope > img') ?? document.createElement('img');
+  const arrow = document.createElement('img');
   arrow.alt = '';
-  arrow.width = 12;
-  arrow.height = 12;
   arrow.className = 'transition-transform';
-  arrow.src = '/arrow_down_small.svg';
-  trigger.append(arrow);
+  arrow.src = '/icons/file_operate/arrow_down.svg';
+  arrow.style.cssText =
+    'width: 16px; height: 16px; margin-left: 2px; filter: brightness(0) saturate(100%) invert(35%) sepia(93%) saturate(1752%) hue-rotate(207deg) brightness(101%) contrast(95%)';
+  trigger.append(iconSlot, label, arrow);
 
   const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
   getLinkButton.addEventListener('click', () =>
-    handleSelectedBrowserDownload(getLinkButton, app, signal),
+    handleBrowserDownload(getLinkButton, app, signal, getSelectedFiles),
   );
-  const aria2Button = createMenuButton('minus115-aria2', '推送Aria2');
-  bindTransferAction(
-    aria2Button,
-    app,
-    '推送Aria2',
-    (files) => pushSelectedToAria2(files, getAria2Config(), signal),
-    signal,
+  const aria2Button = createTransferButton('minus115-aria2', '推送Aria2', app, signal, (files) =>
+    pushSelectedToAria2(files, getAria2Config(), signal),
   );
-  const idmButton = createMenuButton('minus115-idm', '推送IDM');
-  bindTransferAction(
-    idmButton,
-    app,
-    '推送IDM',
-    (files) => pushSelectedToIdm(files, { clientId: getSettings().idmClientId }, signal),
-    signal,
+  const idmButton = createTransferButton('minus115-idm', '推送IDM', app, signal, (files) =>
+    pushSelectedToIdm(files, { clientId: getSettings().idmClientId }, signal),
   );
 
   const menuSurface = document.createElement('div');
@@ -283,67 +219,74 @@ export const createSelectionDownload = (
   wrapper.addEventListener('focusout', (event) => {
     if (!wrapper.contains(event.relatedTarget as Node | null)) setOpen(false);
   });
-  trigger.addEventListener('click', () => handleSelectedBrowserDownload(trigger, app, signal));
+  trigger.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void handleBrowserDownload(trigger, app, signal, getSelectedFiles);
+  });
   menu.addEventListener('click', () => setOpen(false));
-  wrapper.append(trigger, menu);
-  return wrapper;
+  wrapper.append(separator, trigger, menu);
 };
 
 const createPlaybackButton = (
-  template: HTMLButtonElement,
+  placement: 'selection' | 'row' | 'menu',
   readEntries: () => readonly StorageEntry[],
-  app: StoragePageActions,
+  app: Minus115App,
   signal: AbortSignal,
-  labelText = '外部播放',
 ): HTMLButtonElement => {
   const button = document.createElement('button');
   const label = document.createElement('span');
+  const labelText = placement === 'selection' ? '外部播放' : '播放';
   button.type = 'button';
-  button.className = template.className;
   button.title = labelText;
+  if (placement === 'selection') {
+    button.className = SELECTION_BUTTON_CLASS;
+    button.style.cssText = 'font-size: 14px; font-weight: 500';
+  } else if (placement === 'row') {
+    button.className =
+      'group/operation-button flex items-center [&>*+*]:ml-[3px] px-3 py-px text-xs transition-colors cursor-pointer hover:bg-[#F7F9FA] text-theme';
+    button.append(createIcon('icon-operate blue ifo-video-play'));
+  } else {
+    button.className =
+      'w-full text-left px-3 py-1 text-sm flex items-center space-x-3 cursor-pointer whitespace-nowrap text-gray-900 hover:bg-[#F7F9FA]';
+    button.append(createIcon('icon-operate black ifo-video-play'));
+  }
   label.textContent = labelText;
   button.append(label);
-  button.addEventListener('click', async (event) => {
+  button.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (button.disabled) return;
-    try {
+    void runButtonAction(button, app, signal, async () => {
       const files = readEntries().filter((entry) => !entry.isDirectory);
       const file = files[0];
       if (!file) throw new Error('请选择要播放的文件');
-      if (files.length > 1) {
-        app.openExternalPlayback(files);
-        return;
-      }
-      button.disabled = true;
+      if (files.length > 1) return app.openExternalPlayback(files);
       label.textContent = '获取中…';
-      await playExternally(file.pickCode, signal);
-    } catch (error) {
-      if (!signal.aborted) app.showNotification('error', errorMessage(error));
-    } finally {
-      button.disabled = false;
-      label.textContent = labelText;
-    }
+      try {
+        await playExternally(file.pickCode, signal);
+      } finally {
+        label.textContent = labelText;
+      }
+    });
   });
   return button;
 };
 
-export const createExternalPlayButton = (
-  template: HTMLButtonElement,
-  app: StoragePageActions,
+export const createSelectionActions = (
+  app: Minus115App,
   signal: AbortSignal,
-): HTMLDivElement => {
-  const wrapper = document.createElement('div');
-  wrapper.className = template.parentElement?.className || 'relative';
-  const button = createPlaybackButton(template, getSelectedFiles, app, signal);
+): { menu: HTMLDivElement; play: HTMLDivElement } => {
+  const menu = document.createElement('div');
+  menu.className = 'relative flex items-center';
+  populateSelectionDownload(menu, app, signal);
+
+  const play = document.createElement('div');
+  play.className = 'relative flex items-center';
+  const button = createPlaybackButton('selection', getSelectedFiles, app, signal);
   button.id = 'minus115-external-play';
-  wrapper.append(button);
-  return wrapper;
+  play.append(button);
+  return { menu, play };
 };
 
-export const setupFileItemActions = (
-  app: StoragePageActions,
-  signal: AbortSignal,
-): (() => void) => {
+export const setupFileItemActions = (app: Minus115App, signal: AbortSignal): (() => void) => {
   document.addEventListener(
     'click',
     (event) => {
@@ -353,19 +296,7 @@ export const setupFileItemActions = (
       }
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (button.disabled) {
-        return;
-      }
-
-      try {
-        const file = getFileFromDownloadAction(button);
-        if (file.isDirectory) app.openFileDownload([file]);
-        else runBrowserDownload(button, file.pickCode, app, signal);
-      } catch (error) {
-        console.error('115- 读取列表项文件失败', { error });
-        app.showNotification('error', errorMessage(error));
-        return;
-      }
+      void handleBrowserDownload(button, app, signal, () => [getFileFromDownloadAction(button)]);
     },
     { capture: true, signal },
   );
@@ -401,17 +332,15 @@ export const setupFileItemActions = (
         if (previous && anchor.nextElementSibling === previous) return;
         previous?.remove();
         const playback = createPlaybackButton(
-          download,
+          inMenu ? 'menu' : 'row',
           () => [getFileFromDownloadAction(download)],
           app,
           signal,
-          '播放',
         );
         let item: HTMLElement = playback;
         if (!inMenu) {
           item = document.createElement('div');
-          item.className = anchor.className;
-          playback.classList.remove('rounded-l');
+          item.className = 'relative flex items-center';
           item.append(playback);
         }
         anchor.after(item);

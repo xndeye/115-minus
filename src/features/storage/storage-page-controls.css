@@ -1,0 +1,22 @@
+#minus115-settings.minus115-settings-floating {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #e2e5e9;
+  border-radius: 8px;
+  color: #2563eb;
+  background: white;
+  box-shadow: 0 4px 12px #0002;
+}
+
+#minus115-settings.minus115-settings-floating svg {
+  margin: 0;
+}

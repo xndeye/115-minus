@@ -47,11 +47,9 @@ export const getSelectedFiles = (): StorageEntry[] =>
 export const findFileItemDownloadButton = (
   target: EventTarget | null,
 ): HTMLButtonElement | null => {
-  const button =
-    target instanceof Element
-      ? target.closest<HTMLButtonElement>(FILE_ITEM_DOWNLOAD_SELECTOR)
-      : null;
-  return button instanceof HTMLButtonElement ? button : null;
+  return target instanceof Element
+    ? target.closest<HTMLButtonElement>(FILE_ITEM_DOWNLOAD_SELECTOR)
+    : null;
 };
 
 export const findFileFromDownloadAction = (target: Element): StorageEntry | null => {
@@ -61,9 +59,7 @@ export const findFileFromDownloadAction = (target: Element): StorageEntry | null
   if (Array.isArray(targets)) {
     return targets.length === 1 ? readStorageEntry(targets[0]) : null;
   }
-  const entry = readStorageEntry(props.file);
-  const row = target.closest<HTMLElement>('.file-list-item[data-file-id]');
-  return row?.dataset.fileId === entry.id ? entry : null;
+  return target.closest('.file-list-item') ? readStorageEntry(props.file) : null;
 };
 
 export const getFileFromDownloadAction = (target: Element): StorageEntry => {

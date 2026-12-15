@@ -16,5 +16,5 @@ export const downloadFileInBrowser = async (
 ): Promise<void> => {
   const link = await getDownloadLink(pickCode, signal);
   signal.throwIfAborted();
-  startBrowserDownload(link.url, link.name);
+  startBrowserDownload(link.url.href, link.name);
 };

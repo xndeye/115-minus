@@ -7,7 +7,7 @@ import { listFolder } from '@/platform/115/download-api';
 import type { StorageEntry, StorageDirectory, StorageFile } from '@/platform/115/storage-entry';
 import { featureStyles } from '@/ui/feature-styles';
 import { notifyError } from '@/ui/notifications';
-import '@/ui/components/minus-dialog';
+import '@/ui/minus-dialog';
 
 type FileSelection =
   | { action: 'download'; entries: readonly StorageEntry[] }
@@ -16,8 +16,6 @@ type FileSelection =
 class FileDownloadDialog extends LitElement {
   static properties = {
     selection: { state: true },
-    pendingCodes: { state: true },
-    loadingDirectories: { state: true },
     openState: { state: true },
     batchPending: { state: true },
   };
@@ -76,86 +74,63 @@ class FileDownloadDialog extends LitElement {
   ];
 
   private selection: FileSelection = { action: 'download', entries: [] };
-  private pendingCodes: string[] = [];
-  private activeDirectoryRequests = 0;
-  private readonly directoryWaiters: Array<() => void> = [];
-  private loadingDirectories: string[] = [];
-  private readonly directoryEntries = new Map<string, StorageEntry[]>();
+  private readonly pendingCodes = new Set<string>();
+  // 未记录表示未加载，null 表示加载中，空数组表示空目录。
+  private readonly directoryEntries = new Map<string, StorageEntry[] | null>();
   private openState = false;
   private batchPending = false;
   private controller = new AbortController();
 
   openDialog(selection: FileSelection): void {
-    this.controller.abort();
+    this.closeDialog();
     this.controller = new AbortController();
-    this.batchPending = false;
-    this.loadingDirectories = [];
-    this.pendingCodes = [];
-    this.directoryEntries.clear();
     this.selection = selection;
     this.openState = true;
   }
 
   disconnectedCallback(): void {
-    this.controller.abort();
+    this.closeDialog();
     super.disconnectedCallback();
   }
 
   private closeDialog(): void {
     this.controller.abort();
+    this.selection = { action: 'download', entries: [] };
+    this.pendingCodes.clear();
+    this.directoryEntries.clear();
+    this.batchPending = false;
     this.openState = false;
-  }
-
-  private async listDirectory(directoryId: string, signal: AbortSignal): Promise<StorageEntry[]> {
-    if (this.activeDirectoryRequests >= 4) {
-      await new Promise<void>((resolve) => this.directoryWaiters.push(resolve));
-    } else {
-      this.activeDirectoryRequests += 1;
-    }
-    try {
-      signal.throwIfAborted();
-      return await listFolder(directoryId, signal);
-    } finally {
-      const next = this.directoryWaiters.shift();
-      if (next) next();
-      else this.activeDirectoryRequests -= 1;
-    }
   }
 
   private async loadDirectory(event: Event, node: StorageDirectory): Promise<void> {
     const details = event.currentTarget as HTMLDetailsElement;
-    if (
-      !details.isConnected ||
-      !details.open ||
-      this.directoryEntries.has(node.id) ||
-      this.loadingDirectories.includes(node.id)
-    ) {
+    if (!details.isConnected || !details.open || this.directoryEntries.has(node.id)) {
       return;
     }
     const { signal } = this.controller;
-    this.loadingDirectories = [...this.loadingDirectories, node.id];
+    this.directoryEntries.set(node.id, null);
+    this.requestUpdate();
     try {
-      const children = await this.listDirectory(node.id, signal);
+      const children = await listFolder(node.id, signal);
       signal.throwIfAborted();
       this.directoryEntries.set(node.id, children);
       this.requestUpdate();
     } catch (error) {
       if (!signal.aborted) {
+        this.directoryEntries.delete(node.id);
+        this.requestUpdate();
         notifyError(this, error);
-      }
-    } finally {
-      if (!signal.aborted) {
-        this.loadingDirectories = this.loadingDirectories.filter((id) => id !== node.id);
       }
     }
   }
 
   private async runFileAction(node: StorageFile): Promise<void> {
     const { action } = this.selection;
-    if (this.pendingCodes.includes(node.pickCode) || (action === 'download' && this.batchPending)) {
+    if (this.pendingCodes.has(node.pickCode) || (action === 'download' && this.batchPending)) {
       return;
     }
-    this.pendingCodes = [...this.pendingCodes, node.pickCode];
+    this.pendingCodes.add(node.pickCode);
+    this.requestUpdate();
     const { signal } = this.controller;
     try {
       const run = action === 'download' ? downloadFileInBrowser : playExternally;
@@ -166,14 +141,15 @@ class FileDownloadDialog extends LitElement {
       }
     } finally {
       if (!signal.aborted) {
-        this.pendingCodes = this.pendingCodes.filter((code) => code !== node.pickCode);
+        this.pendingCodes.delete(node.pickCode);
+        this.requestUpdate();
       }
     }
   }
 
   private get batchDisabled(): boolean {
     return (
-      this.batchPending || (this.selection.action === 'download' && this.pendingCodes.length > 0)
+      this.batchPending || (this.selection.action === 'download' && this.pendingCodes.size > 0)
     );
   }
 
@@ -183,18 +159,17 @@ class FileDownloadDialog extends LitElement {
     const selection = this.selection;
     this.batchPending = true;
     try {
-      const { succeeded, failed } =
+      const { succeeded, failed, firstError } =
         selection.action === 'play'
           ? await downloadPlaybackPlaylist(selection.entries, signal)
           : await downloadSelectedInBrowser(selection.entries, signal);
       signal.throwIfAborted();
-      const failure = failed[0];
-      if (failure) {
+      if (firstError) {
         const summary =
           selection.action === 'play'
-            ? `播放列表包含 ${succeeded} 个文件，${failed.length} 个取链失败`
-            : `已发起 ${succeeded} 个下载，${failed.length} 个失败`;
-        notifyError(this, `${summary}。${failure.file.name}：${failure.message}`);
+            ? `播放列表包含 ${succeeded} 个文件，${failed} 个取链失败`
+            : `已发起 ${succeeded} 个下载，${failed} 个失败`;
+        notifyError(this, `${summary}。${firstError}`);
       } else if (succeeded === 0) {
         notifyError(
           this,
@@ -216,7 +191,7 @@ class FileDownloadDialog extends LitElement {
       <ul>
         ${nodes.map((node) => {
           if (!node.isDirectory) {
-            const pending = this.pendingCodes.includes(node.pickCode);
+            const pending = this.pendingCodes.has(node.pickCode);
             return html`
               <li class="file">
                 <span class="file-name" title=${node.name}>${node.name}</span>
@@ -238,11 +213,9 @@ class FileDownloadDialog extends LitElement {
               <details @toggle=${(event: Event) => void this.loadDirectory(event, node)}>
                 <summary>
                   ${node.name}
-                  ${this.loadingDirectories.includes(node.id)
-                    ? html`<span class="folder-status">读取中…</span>`
-                    : nothing}
+                  ${children === null ? html`<span class="folder-status">读取中…</span>` : nothing}
                 </summary>
-                ${children === undefined
+                ${!children
                   ? nothing
                   : children.length === 0
                     ? html`<p class="empty">空文件夹</p>`
