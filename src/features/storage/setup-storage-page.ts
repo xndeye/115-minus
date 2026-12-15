@@ -49,6 +49,9 @@ export const setupStoragePage = (signal: AbortSignal): (() => void) => {
     const upload = findUploadControl();
     if (upload) {
       offlineButton ??= createOfflineButton(app, signal);
+      if (offlineButton.className !== upload.button.className) {
+        offlineButton.className = upload.button.className;
+      }
       if (upload.anchor.nextElementSibling !== offlineButton) upload.anchor.after(offlineButton);
     } else {
       offlineButton?.remove();

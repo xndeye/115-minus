@@ -82,8 +82,6 @@ export const createOfflineButton = (app: Minus115App, signal: AbortSignal): HTML
   const button = document.createElement('button');
   button.id = 'minus115-offline';
   button.type = 'button';
-  button.className =
-    'flex items-center gap-1 px-3 h-8 text-sm rounded-[4px] transition-colors bg-[var(--color-theme)] text-white hover:brightness-95';
   const label = document.createElement('span');
   const icon = document.createElement('i');
   icon.className = 'icon-operate ifo-linktask';
@@ -153,38 +151,50 @@ const handleBrowserDownload = (
     }
   });
 
+// 只复用原站的 class 和已有行内样式，不复制原控件的标识、状态或事件。
+const createLike = <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  source?: HTMLElement | null,
+): HTMLElementTagNameMap[K] => {
+  const element = document.createElement(tag);
+  if (source) {
+    element.className = source.className;
+    element.style.cssText = source.style.cssText;
+  }
+  return element;
+};
+
 const populateSelectionDownload = (
   wrapper: HTMLDivElement,
+  template: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
 ): void => {
-  const separator = document.createElement('div');
-  separator.className = 'absolute left-0 top-0 bg-[#E8E9EA]';
-  separator.style.cssText = 'width: 1px; height: 100%';
-  separator.setAttribute('aria-hidden', 'true');
+  const separator = template.previousElementSibling;
+  if (separator instanceof HTMLDivElement && separator.classList.contains('absolute')) {
+    const divider = createLike('div', separator);
+    divider.setAttribute('aria-hidden', 'true');
+    wrapper.append(divider);
+  }
 
-  const trigger = document.createElement('button');
+  const trigger = createLike('button', template);
   trigger.id = 'minus115-download';
   trigger.type = 'button';
-  trigger.className =
-    'flex items-center px-3 py-[5px] text-theme hover:bg-[#F7F9FA] transition-colors whitespace-nowrap flex-shrink-0';
-  trigger.style.cssText = 'font-size: 14px; font-weight: 500';
 
-  const iconSlot = document.createElement('span');
-  iconSlot.className = 'flex items-center';
-  iconSlot.style.marginRight = '5px';
+  // 「标签」有图标和文字两个 span；部分「下载」入口只有文字。
+  const [first, second] = template.querySelectorAll<HTMLSpanElement>(':scope > span');
+  const iconSlot = createLike('span', second && first);
   const icon = document.createElement('i');
   icon.className = 'icon-operate ifo-download';
   icon.setAttribute('aria-hidden', 'true');
   iconSlot.append(icon);
-  const label = document.createElement('span');
+  const label = createLike('span', second ?? first);
   label.textContent = '直链';
-  const arrow = document.createElement('img');
+  const nativeArrow = template.querySelector<HTMLImageElement>(':scope > img[alt="更多"]');
+  const arrow = createLike('img', nativeArrow);
   arrow.alt = '';
-  arrow.className = 'transition-transform';
-  arrow.src = '/icons/file_operate/arrow_down.svg';
-  arrow.style.cssText =
-    'width: 16px; height: 16px; margin-left: 2px; filter: brightness(0) saturate(100%) invert(35%) sepia(93%) saturate(1752%) hue-rotate(207deg) brightness(101%) contrast(95%)';
+  arrow.src = nativeArrow?.getAttribute('src') || '/icons/file_operate/arrow_down.svg';
+  arrow.classList.remove('rotate-180');
   trigger.append(iconSlot, label, arrow);
 
   const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
@@ -221,7 +231,7 @@ const populateSelectionDownload = (
     void handleBrowserDownload(trigger, app, signal, getSelectedFiles);
   });
   menu.addEventListener('click', () => setOpen(false));
-  wrapper.append(separator, trigger, menu);
+  wrapper.append(trigger, menu);
 };
 
 const createPlaybackButton = (
@@ -257,14 +267,14 @@ const createPlaybackButton = (
 };
 
 export const createSelectionActions = (
-  { button: template, container }: SelectionToolbar,
+  { button: template, container, menuTemplate }: SelectionToolbar,
   app: Minus115App,
   signal: AbortSignal,
 ): { menu: HTMLDivElement; play: HTMLDivElement } => {
   const wrapperClass = container.className || 'relative';
   const menu = document.createElement('div');
-  menu.className = 'relative flex items-center';
-  populateSelectionDownload(menu, app, signal);
+  menu.className = menuTemplate.parentElement?.className || wrapperClass;
+  populateSelectionDownload(menu, menuTemplate, app, signal);
 
   const play = document.createElement('div');
   play.className = wrapperClass;

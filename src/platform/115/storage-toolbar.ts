@@ -13,6 +13,7 @@ interface UploadControl {
 }
 
 export interface SelectionToolbar {
+  menuTemplate: HTMLButtonElement;
   button: HTMLButtonElement;
   container: HTMLElement;
   toolbar: HTMLElement;
@@ -81,11 +82,13 @@ export const findSelectionToolbar = (): SelectionToolbar | null => {
   const button = findButton(overlay, '下载');
   const container = button?.parentElement;
   const toolbar = container?.parentElement;
-  return button && container && toolbar ? { button, container, toolbar, overlay } : null;
+  if (!button || !container || !toolbar) return null;
+  const menuTemplate = findButton(toolbar, '标签') ?? button;
+  return { button, container, toolbar, overlay, menuTemplate };
 };
 
 export const mountSelectionActions = (
-  { button, container, toolbar, overlay }: SelectionToolbar,
+  { button, container, toolbar, overlay, menuTemplate }: SelectionToolbar,
   downloadMenu: HTMLElement,
   externalPlay: HTMLElement,
 ) => {
@@ -102,6 +105,7 @@ export const mountSelectionActions = (
     matches(next: SelectionToolbar | null): boolean {
       return (
         next?.button === button &&
+        next.menuTemplate === menuTemplate &&
         next.container === container &&
         next.toolbar === toolbar &&
         next.overlay === overlay &&
