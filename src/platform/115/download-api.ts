@@ -15,7 +15,7 @@ import { readStorageEntry, type StorageEntry } from '@/platform/115/storage-entr
 
 export interface DownloadLink {
   name: string;
-  url: string;
+  url: URL;
 }
 
 const FOLDER_PAGE_SIZE = 1_000;
@@ -100,5 +100,5 @@ export const getDownloadLink = async (
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
     throw new ApplicationError(operation, '下载地址必须是无内嵌凭据的 HTTP 或 HTTPS 链接');
   }
-  return { name: requireString(file, 'file_name', operation), url: url.href };
+  return { name: requireString(file, 'file_name', operation), url };
 };

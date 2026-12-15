@@ -14,7 +14,7 @@ const getPlaybackLink = async (
   signal: AbortSignal,
 ): Promise<DownloadLink> => {
   const link = await getDownloadLink(pickCode, signal, userAgent);
-  if (new URL(link.url).searchParams.get('f') === '3') {
+  if (link.url.searchParams.get('f') === '3') {
     throw new ApplicationError('外部播放', '115 返回的直链需要浏览器会话');
   }
   return link;
@@ -30,7 +30,7 @@ export const playExternally = async (pickCode: string, signal: AbortSignal): Pro
     playerUrl = prepared.playerUrl;
   } else {
     const { url } = await getPlaybackLink(pickCode, userAgent, signal);
-    playerUrl = buildPlayerUrl(preferredExternalPlayer, url, playerTemplate);
+    playerUrl = buildPlayerUrl(preferredExternalPlayer, url.href, playerTemplate);
   }
   signal.throwIfAborted();
   if (navigator.userActivation?.isActive === false) {
@@ -54,7 +54,7 @@ export const downloadPlaybackPlaylist = async (
     (file) => getPlaybackLink(file.pickCode, userAgent, signal),
     ({ name, url }) => {
       const title = name.replace(/[\r\n]/g, ' ');
-      entries.push(`#EXTINF:-1,${title}\n#EXTVLCOPT:http-user-agent=${userAgent}\n${url}`);
+      entries.push(`#EXTINF:-1,${title}\n#EXTVLCOPT:http-user-agent=${userAgent}\n${url.href}`);
     },
   );
   signal.throwIfAborted();

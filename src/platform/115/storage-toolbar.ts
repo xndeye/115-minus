@@ -7,17 +7,24 @@ const findButton = (root: ParentNode, text: string): HTMLButtonElement | null =>
   return null;
 };
 
-const findUploadButton = (): HTMLButtonElement | null => {
-  const inputs = document.querySelectorAll<HTMLInputElement>(
-    'input[type="file"][multiple]:not([webkitdirectory])',
-  );
+export interface ToolbarControl {
+  button: HTMLButtonElement;
+  container: HTMLElement;
+}
+
+export interface SelectionToolbar extends ToolbarControl {
+  toolbar: HTMLElement;
+  overlay: HTMLElement;
+}
+
+export const findUploadControl = (): ToolbarControl | null => {
+  const inputs = document.querySelectorAll('input[type="file"][multiple]:not([webkitdirectory])');
   for (const input of inputs) {
-    const container = input.parentElement;
-    const directoryInput = container?.querySelector(':scope > input[type="file"][webkitdirectory]');
-    const button = container?.querySelector(':scope > button');
-    if (directoryInput && button instanceof HTMLButtonElement) {
-      return button;
-    }
+    const controls = input.parentElement;
+    if (!controls?.querySelector(':scope > input[type="file"][webkitdirectory]')) continue;
+    const button = controls.querySelector<HTMLButtonElement>(':scope > button');
+    const container = controls.parentElement;
+    if (button && container) return { button, container };
   }
   return null;
 };
@@ -55,27 +62,23 @@ const waitForButton = (
     check();
   });
 
-export const findOfflineToolbarTarget = (): HTMLElement | null =>
-  findUploadButton()?.parentElement?.parentElement ?? null;
-
-export const findSelectionDownloadTarget = (): HTMLButtonElement | null => {
-  const fileList = document.querySelector<HTMLElement>('.file-list-wrap');
-  const sticky = fileList?.closest<HTMLElement>('.sticky');
-  const selectionOverlay = sticky?.querySelector<HTMLElement>('.absolute.top-0.left-0.right-0');
-  return selectionOverlay ? findButton(selectionOverlay, '下载') : null;
+export const findSelectionToolbar = (): SelectionToolbar | null => {
+  const overlay = document
+    .querySelector('.file-list-wrap')
+    ?.closest('.sticky')
+    ?.querySelector<HTMLElement>('.absolute.top-0.left-0.right-0');
+  if (!overlay) return null;
+  const button = findButton(overlay, '下载');
+  const container = button?.parentElement;
+  const toolbar = container?.parentElement;
+  return button && container && toolbar ? { button, container, toolbar, overlay } : null;
 };
 
 export const mountSelectionActions = (
-  button: HTMLButtonElement,
+  { button, container, toolbar, overlay }: SelectionToolbar,
   downloadMenu: HTMLElement,
   externalPlay: HTMLElement,
-): (() => void) => {
-  const container = button.parentElement;
-  const toolbar = container?.parentElement;
-  const overlay = toolbar?.parentElement?.parentElement;
-  if (!container || !toolbar || !overlay) {
-    throw new ApplicationError('挂载直链和外部播放', '原站下载按钮缺少控制栏容器');
-  }
+) => {
   const display = container.style.display;
   const priority = container.style.getPropertyPriority('display');
   const clipped = toolbar.classList.contains('overflow-hidden');
@@ -85,18 +88,30 @@ export const mountSelectionActions = (
   toolbar.classList.remove('overflow-hidden');
   if (raised) overlay.classList.replace('z-10', 'z-50');
   container.after(downloadMenu, externalPlay);
-  return () => {
-    downloadMenu.remove();
-    externalPlay.remove();
-    container.style.setProperty('display', display, priority);
-    if (clipped) toolbar.classList.add('overflow-hidden');
-    if (raised) overlay.classList.replace('z-50', 'z-10');
+  return {
+    matches(next: SelectionToolbar | null): boolean {
+      return (
+        next?.button === button &&
+        next.container === container &&
+        next.toolbar === toolbar &&
+        next.overlay === overlay &&
+        container.nextElementSibling === downloadMenu &&
+        downloadMenu.nextElementSibling === externalPlay
+      );
+    },
+    unmount(): void {
+      downloadMenu.remove();
+      externalPlay.remove();
+      container.style.setProperty('display', display, priority);
+      if (clipped) toolbar.classList.add('overflow-hidden');
+      if (raised) overlay.classList.replace('z-50', 'z-10');
+    },
   };
 };
 
 export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<void> => {
   signal.throwIfAborted();
-  const uploadButton = findUploadButton();
+  const uploadButton = findUploadControl()?.button;
   if (!uploadButton) {
     throw new ApplicationError('打开离线下载', '未找到主页面“上传”按钮');
   }
@@ -112,5 +127,8 @@ export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<
   menuButton.click();
 };
 
-export const findSettingsTarget = (): HTMLElement | null =>
-  findButton(document, '帮助')?.parentElement ?? null;
+export const findSettingsControl = (): ToolbarControl | null => {
+  const button = findButton(document, '帮助');
+  const container = button?.parentElement;
+  return button && container ? { button, container } : null;
+};

@@ -51,7 +51,7 @@ export const downloadSelectedInBrowser = (
   selected: readonly StorageEntry[],
   signal: AbortSignal,
 ): Promise<TransferResult> =>
-  processSelected(selected, (link) => startBrowserDownload(link.url, link.name), signal);
+  processSelected(selected, (link) => startBrowserDownload(link.url.href, link.name), signal);
 
 export const pushSelectedToAria2 = async (
   selected: readonly StorageEntry[],

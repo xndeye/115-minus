@@ -47,11 +47,9 @@ export const getSelectedFiles = (): StorageEntry[] =>
 export const findFileItemDownloadButton = (
   target: EventTarget | null,
 ): HTMLButtonElement | null => {
-  const button =
-    target instanceof Element
-      ? target.closest<HTMLButtonElement>(FILE_ITEM_DOWNLOAD_SELECTOR)
-      : null;
-  return button instanceof HTMLButtonElement ? button : null;
+  return target instanceof Element
+    ? target.closest<HTMLButtonElement>(FILE_ITEM_DOWNLOAD_SELECTOR)
+    : null;
 };
 
 export const findFileFromDownloadAction = (target: Element): StorageEntry | null => {

@@ -10,38 +10,41 @@ import { validateIdmClientId } from '@/platform/idm';
 
 export interface Settings extends ExternalPlayerConfig {
   aria2RpcUrl: string;
-  aria2Secret?: string;
   idmClientId: string;
   webFullscreen: boolean;
 }
 
+export type SettingsDraft = Settings & { aria2Secret?: string };
+
 const SETTINGS_KEY = 'settings';
 
-const readSettings = (): { preferences: Settings; aria2Secret: string } => {
+const readStoredSettings = (): Record<string, unknown> => {
   const value = GM_getValue<unknown>(SETTINGS_KEY, null);
-  const stored = isObject(value) ? value : {};
-  const player = stored.preferredExternalPlayer ?? stored.defaultPlayer;
+  return isObject(value) ? value : {};
+};
+
+const readAria2RpcUrl = (stored: Record<string, unknown>): string =>
+  optionalString(stored, 'aria2RpcUrl', 'http://127.0.0.1:6800/jsonrpc');
+
+export const getSettings = (): Settings => {
+  const stored = readStoredSettings();
+  const player = stored.preferredExternalPlayer;
   return {
-    preferences: {
-      aria2RpcUrl: optionalString(stored, 'aria2RpcUrl', 'http://127.0.0.1:6800/jsonrpc'),
-      idmClientId: optionalString(stored, 'idmClientId', '1'),
-      webFullscreen: typeof stored.webFullscreen === 'boolean' ? stored.webFullscreen : true,
-      preferredExternalPlayer: isExternalPlayerId(player) ? player : 'potplayer',
-      playerTemplate: optionalString(stored, 'playerTemplate'),
-      playerUserAgent: optionalString(stored, 'playerUserAgent'),
-    },
-    aria2Secret: optionalString(stored, 'aria2Secret'),
+    aria2RpcUrl: readAria2RpcUrl(stored),
+    idmClientId: optionalString(stored, 'idmClientId', '1'),
+    webFullscreen: typeof stored.webFullscreen === 'boolean' ? stored.webFullscreen : true,
+    preferredExternalPlayer: isExternalPlayerId(player) ? player : 'potplayer',
+    playerTemplate: optionalString(stored, 'playerTemplate'),
+    playerUserAgent: optionalString(stored, 'playerUserAgent'),
   };
 };
 
-export const getSettings = (): Settings => readSettings().preferences;
-
 export const getAria2Config = (): Aria2Config => {
-  const { preferences, aria2Secret } = readSettings();
-  return { rpcUrl: preferences.aria2RpcUrl, secret: aria2Secret };
+  const stored = readStoredSettings();
+  return { rpcUrl: readAria2RpcUrl(stored), secret: optionalString(stored, 'aria2Secret') };
 };
 
-export const saveSettings = (value: Settings): void => {
+export const saveSettings = (value: SettingsDraft): void => {
   const aria2RpcUrl = value.aria2RpcUrl.trim();
   const idmClientId = value.idmClientId.trim();
   const playerTemplate = value.playerTemplate.trim();
@@ -50,9 +53,11 @@ export const saveSettings = (value: Settings): void => {
   validateIdmClientId(idmClientId);
   if (value.preferredExternalPlayer === 'custom') validatePlayerTemplate(playerTemplate);
   getExternalPlayerUserAgent(value.preferredExternalPlayer, playerUserAgent);
-  const stored = readSettings();
-  const aria2Secret =
-    value.aria2Secret ?? (aria2RpcUrl === stored.preferences.aria2RpcUrl ? stored.aria2Secret : '');
+  let { aria2Secret } = value;
+  if (aria2Secret === undefined) {
+    const current = getAria2Config();
+    aria2Secret = aria2RpcUrl === current.rpcUrl ? current.secret : '';
+  }
   GM_setValue(SETTINGS_KEY, {
     aria2RpcUrl,
     aria2Secret,

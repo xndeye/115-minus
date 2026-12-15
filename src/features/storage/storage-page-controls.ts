@@ -13,7 +13,7 @@ import {
   getFileFromDownloadAction,
   getSelectedFiles,
 } from '@/platform/115/storage-selection';
-import { openOfficialOfflineDownload } from '@/platform/115/storage-toolbar';
+import { openOfficialOfflineDownload, type SelectionToolbar } from '@/platform/115/storage-toolbar';
 import type { TransferResult } from '@/features/download/file-batch';
 import type { StorageEntry } from '@/platform/115/storage-entry';
 
@@ -74,42 +74,20 @@ export const createSettingsButton = (app: Minus115App): HTMLButtonElement => {
   return button;
 };
 
-const findToolbarButtonTemplate = (target: HTMLElement): HTMLButtonElement | null => {
-  for (let item = target.lastElementChild; item; item = item.previousElementSibling) {
-    const button =
-      item instanceof HTMLButtonElement
-        ? item
-        : item.querySelector<HTMLButtonElement>(':scope > button');
-    if (button && !button.id.startsWith('minus115-')) {
-      return button;
-    }
-  }
-  return null;
-};
-
 export const createOfflineButton = (
-  target: HTMLElement,
+  template: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
 ): HTMLButtonElement => {
-  const source = findToolbarButtonTemplate(target);
-  if (!source) {
-    throw new Error('115- 创建离线下载按钮失败：控制栏中没有模板按钮');
-  }
-
-  const button = source.cloneNode(false) as HTMLButtonElement;
+  const button = document.createElement('button');
+  button.id = 'minus115-offline';
+  button.type = 'button';
+  button.className = template.className;
   const label = document.createElement('span');
   const icon = document.createElement('i');
   icon.className = 'icon-operate black ifo-linktask';
   label.textContent = '离线下载';
   button.append(icon, label);
-  button.disabled = false;
-  button.removeAttribute('aria-expanded');
-  button.removeAttribute('aria-haspopup');
-  button.removeAttribute('aria-label');
-  button.removeAttribute('title');
-  button.id = 'minus115-offline';
-  button.type = 'button';
   button.addEventListener('click', () =>
     runButtonAction(button, app, signal, () => openOfficialOfflineDownload(signal)),
   );
@@ -173,38 +151,29 @@ const handleBrowserDownload = (
     }
   });
 
-export const createSelectionDownload = (
+const populateSelectionDownload = (
+  wrapper: HTMLDivElement,
   template: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
-): HTMLDivElement => {
-  const wrapper = document.createElement('div');
-  wrapper.className = template.parentElement?.className || 'relative';
-
-  const trigger = template.cloneNode(true) as HTMLButtonElement;
+): void => {
+  const trigger = document.createElement('button');
   trigger.id = 'minus115-download';
   trigger.type = 'button';
-  trigger.disabled = false;
-  trigger.removeAttribute('aria-label');
-  trigger.removeAttribute('title');
+  trigger.className = template.className;
   trigger.classList.add('gap-1');
-  const icon = trigger.querySelector<HTMLElement>(':scope > i');
-  if (icon) {
-    icon.className = 'icon-operate ifo-download';
-  }
-  const label = trigger.querySelector(':scope > span:last-of-type');
-  if (!label) {
-    throw new Error('115- 创建直链按钮失败：模板按钮缺少文字节点');
-  }
+  const icon = document.createElement('i');
+  icon.className = 'icon-operate ifo-download';
+  const label = document.createElement('span');
+  label.className = template.querySelector(':scope > span:last-of-type')?.className ?? '';
   label.textContent = '直链';
-  const arrow =
-    trigger.querySelector<HTMLImageElement>(':scope > img') ?? document.createElement('img');
+  const arrow = document.createElement('img');
+  trigger.append(icon, label, arrow);
   arrow.alt = '';
   arrow.width = 12;
   arrow.height = 12;
   arrow.className = 'transition-transform';
   arrow.src = '/arrow_down_small.svg';
-  trigger.append(arrow);
 
   const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
   getLinkButton.addEventListener('click', () =>
@@ -240,7 +209,6 @@ export const createSelectionDownload = (
   );
   menu.addEventListener('click', () => setOpen(false));
   wrapper.append(trigger, menu);
-  return wrapper;
 };
 
 const createPlaybackButton = (
@@ -275,17 +243,22 @@ const createPlaybackButton = (
   return button;
 };
 
-export const createExternalPlayButton = (
-  template: HTMLButtonElement,
+export const createSelectionActions = (
+  { button: template, container }: SelectionToolbar,
   app: Minus115App,
   signal: AbortSignal,
-): HTMLDivElement => {
-  const wrapper = document.createElement('div');
-  wrapper.className = template.parentElement?.className || 'relative';
+): { menu: HTMLDivElement; play: HTMLDivElement } => {
+  const wrapperClass = container.className || 'relative';
+  const menu = document.createElement('div');
+  menu.className = wrapperClass;
+  populateSelectionDownload(menu, template, app, signal);
+
+  const play = document.createElement('div');
+  play.className = wrapperClass;
   const button = createPlaybackButton(template, getSelectedFiles, app, signal);
   button.id = 'minus115-external-play';
-  wrapper.append(button);
-  return wrapper;
+  play.append(button);
+  return { menu, play };
 };
 
 export const setupFileItemActions = (app: Minus115App, signal: AbortSignal): (() => void) => {

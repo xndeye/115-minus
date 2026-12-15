@@ -1,32 +1,32 @@
 import { Minus115App } from '@/app/minus115-app';
 import { observePage } from '@/core/dom';
 import {
-  createExternalPlayButton,
   createOfflineButton,
-  createSelectionDownload,
+  createSelectionActions,
   createSettingsButton,
   setupFileItemActions,
 } from '@/features/storage/storage-page-controls';
 import { FILE_CHECKBOX_SELECTOR, hasSelectedFiles } from '@/platform/115/storage-selection';
 import { setupAside } from '@/platform/115/storage-sidebar';
 import {
-  findOfflineToolbarTarget,
-  findSelectionDownloadTarget,
-  findSettingsTarget,
+  findSelectionToolbar,
+  findSettingsControl,
+  findUploadControl,
   mountSelectionActions,
+  type ToolbarControl,
 } from '@/platform/115/storage-toolbar';
 
 const attachButton = (
   button: HTMLElement | null,
-  target: HTMLElement | null,
-  create: (target: HTMLElement) => HTMLElement,
+  target: ToolbarControl | null,
+  create: (template: HTMLButtonElement) => HTMLElement,
 ): HTMLElement | null => {
   if (!target) {
     button?.remove();
     return button;
   }
-  const element = button ?? create(target);
-  if (element.parentElement !== target) target.append(element);
+  const element = button ?? create(target.button);
+  if (element.parentElement !== target.container) target.container.append(element);
   return element;
 };
 
@@ -37,36 +37,24 @@ export const setupStoragePage = (signal: AbortSignal): (() => void) => {
   const syncAside = setupAside(signal);
   let settingsButton: HTMLElement | null = null;
   let offlineButton: HTMLElement | null = null;
-  let selectionActions: {
-    target: HTMLButtonElement;
-    menu: HTMLDivElement;
-    play: HTMLDivElement;
-    unmount: () => void;
-  } | null = null;
+  let selectionActions: ReturnType<typeof mountSelectionActions> | undefined;
 
   const refresh = observePage(() => {
     syncAside();
     syncFileItemActions();
-    settingsButton = attachButton(settingsButton, findSettingsTarget(), () =>
+    settingsButton = attachButton(settingsButton, findSettingsControl(), () =>
       createSettingsButton(app),
     );
-    offlineButton = attachButton(offlineButton, findOfflineToolbarTarget(), (target) =>
-      createOfflineButton(target, app, signal),
+    offlineButton = attachButton(offlineButton, findUploadControl(), (template) =>
+      createOfflineButton(template, app, signal),
     );
-    const target = hasSelectedFiles() ? findSelectionDownloadTarget() : null;
-    if (
-      selectionActions &&
-      target === selectionActions.target &&
-      target.parentElement?.nextElementSibling === selectionActions.menu &&
-      selectionActions.menu.nextElementSibling === selectionActions.play
-    )
-      return;
+    const target = hasSelectedFiles() ? findSelectionToolbar() : null;
+    if (selectionActions?.matches(target)) return;
     selectionActions?.unmount();
-    selectionActions = null;
+    selectionActions = undefined;
     if (target) {
-      const menu = createSelectionDownload(target, app, signal);
-      const play = createExternalPlayButton(target, app, signal);
-      selectionActions = { target, menu, play, unmount: mountSelectionActions(target, menu, play) };
+      const { menu, play } = createSelectionActions(target, app, signal);
+      selectionActions = mountSelectionActions(target, menu, play);
     }
   }, signal);
 

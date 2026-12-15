@@ -1,7 +1,11 @@
-import { LitElement, css, html } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { PLAYER_LABELS, type ExternalPlayerId } from '@/features/player/external-player';
-import { getSettings, saveSettings, type Settings } from '@/features/settings/settings-store';
+import {
+  getDefaultPlayerUserAgent,
+  PLAYER_LABELS,
+  type ExternalPlayerId,
+} from '@/features/player/external-player';
+import { getSettings, saveSettings, type SettingsDraft } from '@/features/settings/settings-store';
 import { featureStyles } from '@/ui/feature-styles';
 import { notifyError } from '@/ui/notifications';
 import '@/ui/minus-dialog';
@@ -9,7 +13,6 @@ import '@/ui/minus-dialog';
 class SettingsDialog extends LitElement {
   static properties = {
     draft: { state: true },
-    openState: { state: true },
   };
 
   static styles = [
@@ -43,24 +46,22 @@ class SettingsDialog extends LitElement {
     `,
   ];
 
-  private draft = getSettings();
-  private openState = false;
+  private draft: SettingsDraft | undefined;
 
   openDialog(): void {
     this.draft = getSettings();
-    this.openState = true;
   }
 
   private closeDialog(): void {
-    this.openState = false;
-    this.draft = { ...this.draft, aria2Secret: undefined };
+    this.draft = undefined;
   }
 
-  private updateDraft(changes: Partial<Settings>): void {
-    this.draft = { ...this.draft, ...changes };
+  private updateDraft(changes: Partial<SettingsDraft>): void {
+    if (this.draft) this.draft = { ...this.draft, ...changes };
   }
 
   private save(): void {
+    if (!this.draft) return;
     try {
       saveSettings(this.draft);
     } catch (error) {
@@ -71,115 +72,117 @@ class SettingsDialog extends LitElement {
     this.dispatchEvent(new Event('minus-settings-saved'));
   }
 
+  private renderSettings(draft: SettingsDraft) {
+    return html`
+      <div class="settings">
+        <h3>aria2</h3>
+        <label>
+          <span>JSON-RPC 地址</span>
+          <input
+            type="text"
+            autocomplete="url"
+            placeholder="http://127.0.0.1:6800/jsonrpc"
+            .value=${draft.aria2RpcUrl}
+            @input=${(event: Event) =>
+              this.updateDraft({ aria2RpcUrl: (event.currentTarget as HTMLInputElement).value })}
+          />
+        </label>
+        <label>
+          <span>RPC 密钥（未设置时留空）</span>
+          <input
+            type="password"
+            autocomplete="off"
+            .value=${draft.aria2Secret ?? ''}
+            @input=${(event: Event) =>
+              this.updateDraft({ aria2Secret: (event.currentTarget as HTMLInputElement).value })}
+          />
+        </label>
+        <h3>IDM</h3>
+        <label>
+          <span>IDM Integration Module 扩展本地存储中的 client 值</span>
+          <input
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="1"
+            .value=${draft.idmClientId}
+            @input=${(event: Event) =>
+              this.updateDraft({ idmClientId: (event.currentTarget as HTMLInputElement).value })}
+          />
+        </label>
+        <h3>播放器</h3>
+        <label>
+          <span>首选外部播放器</span>
+          <select
+            @change=${(event: Event) => {
+              this.updateDraft({
+                preferredExternalPlayer: (event.currentTarget as HTMLSelectElement)
+                  .value as ExternalPlayerId,
+                playerUserAgent: '',
+              });
+            }}
+          >
+            ${Object.entries(PLAYER_LABELS).map(
+              ([id, label]) =>
+                html`<option value=${id} .selected=${live(draft.preferredExternalPlayer === id)}
+                  >${label}</option
+                >`,
+            )}
+          </select>
+        </label>
+        ${draft.preferredExternalPlayer === 'custom'
+          ? html`<label>
+              <span>播放器协议（必填 {url} 编码直链或 {rawUrl} 原始直链）</span>
+              <input
+                type="text"
+                placeholder="player://open?url={url}"
+                .value=${draft.playerTemplate}
+                @input=${(event: Event) =>
+                  this.updateDraft({
+                    playerTemplate: (event.currentTarget as HTMLInputElement).value,
+                  })}
+              />
+            </label>`
+          : null}
+        ${draft.preferredExternalPlayer !== 'potplayer'
+          ? html`<label>
+              <span>播放器 User-Agent（须与播放请求一致）</span>
+              <input
+                type="text"
+                placeholder=${getDefaultPlayerUserAgent(draft.preferredExternalPlayer)}
+                .value=${draft.playerUserAgent}
+                @input=${(event: Event) =>
+                  this.updateDraft({
+                    playerUserAgent: (event.currentTarget as HTMLInputElement).value,
+                  })}
+              />
+            </label>`
+          : null}
+        <label class="toggle">
+          <input
+            type="checkbox"
+            .checked=${draft.webFullscreen}
+            @change=${(event: Event) =>
+              this.updateDraft({
+                webFullscreen: (event.currentTarget as HTMLInputElement).checked,
+              })}
+          />
+          <span>播放器自动网页全屏</span>
+        </label>
+      </div>
+    `;
+  }
+
   protected render() {
+    const draft = this.draft;
     return html`
       <minus115-dialog
         .heading=${'115- 设置'}
-        .open=${this.openState}
+        .open=${draft !== undefined}
         @minus-close=${this.closeDialog}
       >
         <slot name="toasts" slot="toasts"></slot>
-        <div class="settings">
-          <h3>aria2</h3>
-          <label>
-            <span>JSON-RPC 地址</span>
-            <input
-              type="text"
-              autocomplete="url"
-              placeholder="http://127.0.0.1:6800/jsonrpc"
-              .value=${this.draft.aria2RpcUrl}
-              @input=${(event: Event) =>
-                this.updateDraft({ aria2RpcUrl: (event.currentTarget as HTMLInputElement).value })}
-            />
-          </label>
-          <label>
-            <span>RPC 密钥（未设置时留空）</span>
-            <input
-              type="password"
-              autocomplete="off"
-              .value=${this.draft.aria2Secret ?? ''}
-              @input=${(event: Event) =>
-                this.updateDraft({ aria2Secret: (event.currentTarget as HTMLInputElement).value })}
-            />
-          </label>
-          <h3>IDM</h3>
-          <label>
-            <span>IDM Integration Module 扩展本地存储中的 client 值</span>
-            <input
-              type="text"
-              inputmode="numeric"
-              autocomplete="off"
-              placeholder="1"
-              .value=${this.draft.idmClientId}
-              @input=${(event: Event) =>
-                this.updateDraft({ idmClientId: (event.currentTarget as HTMLInputElement).value })}
-            />
-          </label>
-          <h3>播放器</h3>
-          <label>
-            <span>首选外部播放器</span>
-            <select
-              @change=${(event: Event) => {
-                this.updateDraft({
-                  preferredExternalPlayer: (event.currentTarget as HTMLSelectElement)
-                    .value as ExternalPlayerId,
-                  playerUserAgent: '',
-                });
-              }}
-            >
-              ${Object.entries(PLAYER_LABELS).map(
-                ([id, label]) =>
-                  html`<option
-                    value=${id}
-                    .selected=${live(this.draft.preferredExternalPlayer === id)}
-                    >${label}</option
-                  >`,
-              )}
-            </select>
-          </label>
-          ${this.draft.preferredExternalPlayer === 'custom'
-            ? html`<label>
-                <span>播放器协议（{url} 为编码直链，{rawUrl} 为原始直链）</span>
-                <input
-                  type="text"
-                  placeholder="player://open?url={url}"
-                  .value=${this.draft.playerTemplate}
-                  @input=${(event: Event) =>
-                    this.updateDraft({
-                      playerTemplate: (event.currentTarget as HTMLInputElement).value,
-                    })}
-                />
-              </label>`
-            : null}
-          ${this.draft.preferredExternalPlayer !== 'potplayer'
-            ? html`<label>
-                <span>播放器 User-Agent（须与播放请求一致）</span>
-                <input
-                  type="text"
-                  placeholder=${this.draft.preferredExternalPlayer === 'mpv' ||
-                  this.draft.preferredExternalPlayer === 'iina'
-                    ? 'libmpv'
-                    : ''}
-                  .value=${this.draft.playerUserAgent}
-                  @input=${(event: Event) =>
-                    this.updateDraft({
-                      playerUserAgent: (event.currentTarget as HTMLInputElement).value,
-                    })}
-                />
-              </label>`
-            : null}
-          <label class="toggle">
-            <input
-              type="checkbox"
-              .checked=${this.draft.webFullscreen}
-              @change=${(event: Event) =>
-                this.updateDraft({
-                  webFullscreen: (event.currentTarget as HTMLInputElement).checked,
-                })}
-            />
-            <span>播放器自动网页全屏</span>
-          </label>
-        </div>
+        ${draft ? this.renderSettings(draft) : nothing}
         <div class="actions" slot="footer">
           <button type="button" @click=${this.closeDialog}>取消</button>
           <button class="primary" type="button" @click=${this.save}>保存</button>
