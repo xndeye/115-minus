@@ -1,3 +1,4 @@
+import { Minus115App } from '@/app/minus115-app';
 import { observePage } from '@/core/dom';
 import {
   createExternalPlayButton,
@@ -5,7 +6,6 @@ import {
   createSelectionDownload,
   createSettingsButton,
   setupFileItemActions,
-  type StoragePageActions,
 } from '@/features/storage/storage-page-controls';
 import { FILE_CHECKBOX_SELECTOR, hasSelectedFiles } from '@/platform/115/storage-selection';
 import { setupAside } from '@/platform/115/storage-sidebar';
@@ -30,7 +30,9 @@ const attachButton = (
   return element;
 };
 
-export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): (() => void) => {
+export const setupStoragePage = (signal: AbortSignal): (() => void) => {
+  const app = new Minus115App();
+  document.body.append(app);
   const syncFileItemActions = setupFileItemActions(app, signal);
   const syncAside = setupAside(signal);
   let settingsButton: HTMLElement | null = null;
@@ -83,6 +85,7 @@ export const setupStoragePage = (app: StoragePageActions, signal: AbortSignal): 
   signal.addEventListener(
     'abort',
     () => {
+      app.remove();
       settingsButton?.remove();
       offlineButton?.remove();
       selectionActions?.unmount();

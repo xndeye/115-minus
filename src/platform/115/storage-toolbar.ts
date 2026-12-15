@@ -1,12 +1,14 @@
 import { ApplicationError } from '@/core/errors';
 
-const findButton = (root: ParentNode, text: string): HTMLButtonElement | null =>
-  Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
-    (button) => button.textContent?.trim() === text,
-  ) ?? null;
+const findButton = (root: ParentNode, text: string): HTMLButtonElement | null => {
+  for (const button of root.querySelectorAll('button')) {
+    if (button.textContent.trim() === text) return button;
+  }
+  return null;
+};
 
-const findUploadButton = (root: ParentNode): HTMLButtonElement | null => {
-  const inputs = root.querySelectorAll<HTMLInputElement>(
+const findUploadButton = (): HTMLButtonElement | null => {
+  const inputs = document.querySelectorAll<HTMLInputElement>(
     'input[type="file"][multiple]:not([webkitdirectory])',
   );
   for (const input of inputs) {
@@ -53,11 +55,8 @@ const waitForButton = (
     check();
   });
 
-export const findOfflineToolbarTarget = (): HTMLElement | null => {
-  const uploadButton = findUploadButton(document);
-  const actions = uploadButton?.parentElement?.parentElement;
-  return actions instanceof HTMLElement ? actions : null;
-};
+export const findOfflineToolbarTarget = (): HTMLElement | null =>
+  findUploadButton()?.parentElement?.parentElement ?? null;
 
 export const findSelectionDownloadTarget = (): HTMLButtonElement | null => {
   const fileList = document.querySelector<HTMLElement>('.file-list-wrap');
@@ -97,7 +96,7 @@ export const mountSelectionActions = (
 
 export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<void> => {
   signal.throwIfAborted();
-  const uploadButton = findUploadButton(document);
+  const uploadButton = findUploadButton();
   if (!uploadButton) {
     throw new ApplicationError('打开离线下载', '未找到主页面“上传”按钮');
   }

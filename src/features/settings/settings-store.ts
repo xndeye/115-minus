@@ -1,4 +1,4 @@
-import { isObject } from '@/core/validation';
+import { isObject, optionalString } from '@/core/validation';
 import {
   getExternalPlayerUserAgent,
   isExternalPlayerId,
@@ -23,17 +23,14 @@ const readSettings = (): { preferences: Settings; aria2Secret: string } => {
   const player = stored.preferredExternalPlayer ?? stored.defaultPlayer;
   return {
     preferences: {
-      aria2RpcUrl:
-        typeof stored.aria2RpcUrl === 'string'
-          ? stored.aria2RpcUrl
-          : 'http://127.0.0.1:6800/jsonrpc',
-      idmClientId: typeof stored.idmClientId === 'string' ? stored.idmClientId : '1',
+      aria2RpcUrl: optionalString(stored, 'aria2RpcUrl', 'http://127.0.0.1:6800/jsonrpc'),
+      idmClientId: optionalString(stored, 'idmClientId', '1'),
       webFullscreen: typeof stored.webFullscreen === 'boolean' ? stored.webFullscreen : true,
       preferredExternalPlayer: isExternalPlayerId(player) ? player : 'potplayer',
-      playerTemplate: typeof stored.playerTemplate === 'string' ? stored.playerTemplate : '',
-      playerUserAgent: typeof stored.playerUserAgent === 'string' ? stored.playerUserAgent : '',
+      playerTemplate: optionalString(stored, 'playerTemplate'),
+      playerUserAgent: optionalString(stored, 'playerUserAgent'),
     },
-    aria2Secret: typeof stored.aria2Secret === 'string' ? stored.aria2Secret : '',
+    aria2Secret: optionalString(stored, 'aria2Secret'),
   };
 };
 

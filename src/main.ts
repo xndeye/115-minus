@@ -1,5 +1,4 @@
 import { setupVideoPlayer } from '@/features/player/setup-video-player';
-import { Minus115App } from '@/app/minus115-app';
 import {
   applyStoragePageDefaults,
   redirectLegacyStoragePage,
@@ -7,52 +6,34 @@ import {
 import { setupStoragePage } from '@/features/storage/setup-storage-page';
 import '@/features/ad-block/ad-block.css';
 
-type PageKind = 'storage' | 'video' | null;
+type PageSetup = (signal: AbortSignal) => () => void;
 
-interface ActivePage {
-  kind: Exclude<PageKind, null>;
-  controller: AbortController;
-  refresh: () => void;
-}
-
-const resolvePage = (): PageKind => {
+const resolvePage = (): PageSetup | null => {
   const { pathname } = window.location;
-  if (pathname.startsWith('/players/video/')) {
-    return 'video';
-  }
-  return pathname === '/storage' || pathname.startsWith('/storage/') ? 'storage' : null;
+  if (pathname.startsWith('/players/video/')) return setupVideoPlayer;
+  if (pathname === '/storage' || pathname.startsWith('/storage/')) return setupStoragePage;
+  return null;
 };
 
 const setupNavigation = (): void => {
-  let page: ActivePage | null = null;
+  let setup: PageSetup | null = null;
+  let active: { controller: AbortController; refresh: () => void } | undefined;
   let scheduled = false;
 
   const syncCurrentPage = (): void => {
-    if (!document.body || redirectLegacyStoragePage()) {
-      return;
+    if (redirectLegacyStoragePage()) return;
+    const next = resolvePage();
+    if (setup !== next) {
+      active?.controller.abort();
+      active = undefined;
+      setup = next;
+      // 在 document-start 就写入偏好，不等原站渲染。
+      if (setup === setupStoragePage) applyStoragePageDefaults();
     }
-    const nextPage = resolvePage();
-    if (nextPage === (page?.kind ?? null)) {
-      page?.refresh();
-      return;
-    }
-    page?.controller.abort();
-    page = null;
-    if (!nextPage) {
-      return;
-    }
+    if (!setup || !document.body) return;
+    if (active) return active.refresh();
     const controller = new AbortController();
-    let refresh: () => void;
-    if (nextPage === 'video') {
-      refresh = setupVideoPlayer(controller.signal);
-    } else {
-      applyStoragePageDefaults();
-      const app = new Minus115App();
-      document.body.appendChild(app);
-      controller.signal.addEventListener('abort', () => app.remove(), { once: true });
-      refresh = setupStoragePage(app, controller.signal);
-    }
-    page = { kind: nextPage, controller, refresh };
+    active = { controller, refresh: setup(controller.signal) };
   };
 
   const scheduleSync = (): void => {
@@ -74,16 +55,10 @@ const setupNavigation = (): void => {
     };
   }
   window.addEventListener('popstate', scheduleSync);
-  if (document.body) {
-    syncCurrentPage();
-  } else {
+  syncCurrentPage();
+  if (!document.body) {
     document.addEventListener('DOMContentLoaded', syncCurrentPage, { once: true });
   }
 };
 
-if (!redirectLegacyStoragePage()) {
-  if (resolvePage() === 'storage') {
-    applyStoragePageDefaults();
-  }
-  setupNavigation();
-}
+setupNavigation();

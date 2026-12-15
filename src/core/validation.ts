@@ -45,9 +45,9 @@ export const requireNonNegativeInteger = (
   return number;
 };
 
-export const optionalString = (object: JsonObject, key: string): string => {
+export const optionalString = (object: JsonObject, key: string, fallback = ''): string => {
   const value = object[key];
-  return typeof value === 'string' ? value : '';
+  return typeof value === 'string' ? value : fallback;
 };
 
 export const requireArray = (object: JsonObject, key: string, operation: string): unknown[] => {

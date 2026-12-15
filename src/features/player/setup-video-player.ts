@@ -36,6 +36,8 @@ export const setupVideoPlayer = (signal: AbortSignal): (() => void) => {
     ) {
       return;
     }
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', cancelable: true }),
+    );
   }, signal);
 };

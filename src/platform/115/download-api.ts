@@ -20,6 +20,17 @@ export interface DownloadLink {
 
 const FOLDER_PAGE_SIZE = 1_000;
 
+const parseResponse = (body: string, operation: string) => {
+  const json = parseObject(body, operation);
+  if (json.state !== true) {
+    throw new ApplicationError(
+      operation,
+      optionalString(json, 'msg') || optionalString(json, 'error') || '115 返回失败状态',
+    );
+  }
+  return json;
+};
+
 export const listFolder = async (
   directoryId: string,
   signal: AbortSignal,
@@ -35,10 +46,7 @@ export const listFolder = async (
       signal,
       url: `https://webapi.115.com/files?aid=1&cid=${encodeURIComponent(directoryId)}&show_dir=1&offset=${entries.length}&limit=${FOLDER_PAGE_SIZE}&format=json`,
     });
-    const json = parseObject(body, operation);
-    if (json.state !== true) {
-      throw new ApplicationError(operation, optionalString(json, 'error') || '115 返回失败状态');
-    }
+    const json = parseResponse(body, operation);
     const folder = requireArray(json, 'path', operation).at(-1);
     const actualId =
       folder === undefined
@@ -55,7 +63,7 @@ export const listFolder = async (
     if (page.length === 0 && entries.length < count) {
       throw new ApplicationError(operation, '目录分页提前结束');
     }
-    entries.push(...page.map(readStorageEntry));
+    for (const item of page) entries.push(readStorageEntry(item));
   } while (entries.length < count);
 
   return entries;
@@ -80,13 +88,7 @@ export const getDownloadLink = async (
       'User-Agent': userAgent,
     },
   });
-  const json = parseObject(body, operation);
-  if (json.state !== true) {
-    throw new ApplicationError(
-      operation,
-      optionalString(json, 'msg') || optionalString(json, 'error') || '115 返回失败状态',
-    );
-  }
+  const json = parseResponse(body, operation);
   const encrypted = requireString(json, 'data', operation);
   const decoded = parseObject(decodeDownloadResponse(encrypted, encoded.key), operation);
   const file = Object.values(decoded)[0];

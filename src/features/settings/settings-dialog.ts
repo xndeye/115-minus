@@ -4,7 +4,7 @@ import { PLAYER_LABELS, type ExternalPlayerId } from '@/features/player/external
 import { getSettings, saveSettings, type Settings } from '@/features/settings/settings-store';
 import { featureStyles } from '@/ui/feature-styles';
 import { notifyError } from '@/ui/notifications';
-import '@/ui/components/minus-dialog';
+import '@/ui/minus-dialog';
 
 class SettingsDialog extends LitElement {
   static properties = {

@@ -4,7 +4,6 @@ class MinusDialog extends LitElement {
   static properties = {
     heading: { type: String },
     open: { type: Boolean },
-    hasFooter: { state: true },
   };
 
   static styles = css`
@@ -83,15 +82,10 @@ class MinusDialog extends LitElement {
       justify-content: flex-end;
       border-top: 1px solid var(--minus115-border);
     }
-
-    footer[hidden] {
-      display: none;
-    }
   `;
 
   heading = '';
   open = false;
-  private hasFooter = false;
 
   protected updated(changed: PropertyValues<this>): void {
     if (!this.isConnected || !changed.has('open')) {
@@ -138,13 +132,6 @@ class MinusDialog extends LitElement {
     event.stopPropagation();
   }
 
-  private handleFooterChange(event: Event): void {
-    const slot = event.target;
-    if (slot instanceof HTMLSlotElement) {
-      this.hasFooter = slot.assignedElements().length > 0;
-    }
-  }
-
   protected render() {
     return html`
       <dialog
@@ -174,8 +161,8 @@ class MinusDialog extends LitElement {
           <div class="body">
             <slot></slot>
           </div>
-          <footer ?hidden=${!this.hasFooter}>
-            <slot name="footer" @slotchange=${this.handleFooterChange}></slot>
+          <footer>
+            <slot name="footer"></slot>
           </footer>
         </article>
       </dialog>
