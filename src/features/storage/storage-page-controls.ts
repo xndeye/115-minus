@@ -16,6 +16,7 @@ import {
 import { openOfficialOfflineDownload, type SelectionToolbar } from '@/platform/115/storage-toolbar';
 import type { TransferResult } from '@/features/download/file-batch';
 import type { StorageEntry } from '@/platform/115/storage-entry';
+import '@/features/storage/storage-page-controls.css';
 
 const runButtonAction = async (
   button: HTMLButtonElement,
@@ -34,7 +35,7 @@ const runButtonAction = async (
   }
 };
 
-export const createSettingsButton = (app: Minus115App): HTMLButtonElement => {
+export const createSettingsButton = (openSettings: () => void): HTMLButtonElement => {
   const button = document.createElement('button');
   button.type = 'button';
   button.className =
@@ -69,28 +70,29 @@ export const createSettingsButton = (app: Minus115App): HTMLButtonElement => {
     `,
     button,
   );
-  button.addEventListener('click', () => app.openSettings());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    openSettings();
+  });
   button.id = 'minus115-settings';
   return button;
 };
 
-export const createOfflineButton = (
-  template: HTMLButtonElement,
-  app: Minus115App,
-  signal: AbortSignal,
-): HTMLButtonElement => {
+export const createOfflineButton = (app: Minus115App, signal: AbortSignal): HTMLButtonElement => {
   const button = document.createElement('button');
   button.id = 'minus115-offline';
   button.type = 'button';
-  button.className = template.className;
+  button.className =
+    'flex items-center gap-1 px-3 h-8 text-sm rounded-[4px] transition-colors bg-[var(--color-theme)] text-white hover:brightness-95';
   const label = document.createElement('span');
   const icon = document.createElement('i');
-  icon.className = 'icon-operate black ifo-linktask';
+  icon.className = 'icon-operate ifo-linktask';
   label.textContent = '离线下载';
   button.append(icon, label);
-  button.addEventListener('click', () =>
-    runButtonAction(button, app, signal, () => openOfficialOfflineDownload(signal)),
-  );
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void runButtonAction(button, app, signal, () => openOfficialOfflineDownload(signal));
+  });
   return button;
 };
 
@@ -153,27 +155,37 @@ const handleBrowserDownload = (
 
 const populateSelectionDownload = (
   wrapper: HTMLDivElement,
-  template: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
 ): void => {
+  const separator = document.createElement('div');
+  separator.className = 'absolute left-0 top-0 bg-[#E8E9EA]';
+  separator.style.cssText = 'width: 1px; height: 100%';
+  separator.setAttribute('aria-hidden', 'true');
+
   const trigger = document.createElement('button');
   trigger.id = 'minus115-download';
   trigger.type = 'button';
-  trigger.className = template.className;
-  trigger.classList.add('gap-1');
+  trigger.className =
+    'flex items-center px-3 py-[5px] text-theme hover:bg-[#F7F9FA] transition-colors whitespace-nowrap flex-shrink-0';
+  trigger.style.cssText = 'font-size: 14px; font-weight: 500';
+
+  const iconSlot = document.createElement('span');
+  iconSlot.className = 'flex items-center';
+  iconSlot.style.marginRight = '5px';
   const icon = document.createElement('i');
   icon.className = 'icon-operate ifo-download';
+  icon.setAttribute('aria-hidden', 'true');
+  iconSlot.append(icon);
   const label = document.createElement('span');
-  label.className = template.querySelector(':scope > span:last-of-type')?.className ?? '';
   label.textContent = '直链';
   const arrow = document.createElement('img');
-  trigger.append(icon, label, arrow);
   arrow.alt = '';
-  arrow.width = 12;
-  arrow.height = 12;
   arrow.className = 'transition-transform';
-  arrow.src = '/arrow_down_small.svg';
+  arrow.src = '/icons/file_operate/arrow_down.svg';
+  arrow.style.cssText =
+    'width: 16px; height: 16px; margin-left: 2px; filter: brightness(0) saturate(100%) invert(35%) sepia(93%) saturate(1752%) hue-rotate(207deg) brightness(101%) contrast(95%)';
+  trigger.append(iconSlot, label, arrow);
 
   const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
   getLinkButton.addEventListener('click', () =>
@@ -204,11 +216,12 @@ const populateSelectionDownload = (
   wrapper.addEventListener('focusout', (event) => {
     if (!wrapper.contains(event.relatedTarget as Node | null)) setOpen(false);
   });
-  trigger.addEventListener('click', () =>
-    handleBrowserDownload(trigger, app, signal, getSelectedFiles),
-  );
+  trigger.addEventListener('click', (event) => {
+    event.stopPropagation();
+    void handleBrowserDownload(trigger, app, signal, getSelectedFiles);
+  });
   menu.addEventListener('click', () => setOpen(false));
-  wrapper.append(trigger, menu);
+  wrapper.append(separator, trigger, menu);
 };
 
 const createPlaybackButton = (
@@ -250,8 +263,8 @@ export const createSelectionActions = (
 ): { menu: HTMLDivElement; play: HTMLDivElement } => {
   const wrapperClass = container.className || 'relative';
   const menu = document.createElement('div');
-  menu.className = wrapperClass;
-  populateSelectionDownload(menu, template, app, signal);
+  menu.className = 'relative flex items-center';
+  populateSelectionDownload(menu, app, signal);
 
   const play = document.createElement('div');
   play.className = wrapperClass;

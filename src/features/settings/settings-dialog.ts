@@ -52,6 +52,11 @@ class SettingsDialog extends LitElement {
     this.draft = getSettings();
   }
 
+  disconnectedCallback(): void {
+    this.closeDialog();
+    super.disconnectedCallback();
+  }
+
   private closeDialog(): void {
     this.draft = undefined;
   }

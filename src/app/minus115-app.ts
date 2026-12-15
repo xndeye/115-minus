@@ -87,6 +87,7 @@ export class Minus115App extends LitElement {
     this.toastTimers.forEach((timer) => window.clearTimeout(timer));
     this.toastTimers.clear();
     this.toasts = [];
+    this.activeDialog = null;
     super.disconnectedCallback();
   }
 
@@ -100,7 +101,9 @@ export class Minus115App extends LitElement {
     this.activeDialog = 'files';
   }
 
-  openSettings(): void {
+  async openSettings(): Promise<void> {
+    await this.updateComplete;
+    if (!this.isConnected) return;
     this.getFeature('minus115-settings-dialog').openDialog();
     this.activeDialog = 'settings';
   }

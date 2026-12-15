@@ -10,7 +10,7 @@ export const observePage = (sync: () => void, signal: AbortSignal): (() => void)
     });
   };
   const observer = new MutationObserver(schedule);
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
   signal.addEventListener(
     'abort',
     () => {

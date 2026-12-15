@@ -7,24 +7,34 @@ const findButton = (root: ParentNode, text: string): HTMLButtonElement | null =>
   return null;
 };
 
-export interface ToolbarControl {
+interface UploadControl {
   button: HTMLButtonElement;
-  container: HTMLElement;
+  anchor: HTMLElement;
 }
 
-export interface SelectionToolbar extends ToolbarControl {
+export interface SelectionToolbar {
+  button: HTMLButtonElement;
+  container: HTMLElement;
   toolbar: HTMLElement;
   overlay: HTMLElement;
 }
 
-export const findUploadControl = (): ToolbarControl | null => {
+export const findUploadControl = (): UploadControl | null => {
+  const trigger = document.querySelector<HTMLButtonElement>(
+    'button[data-netdisk-upload-trigger="true"]',
+  );
+  if (trigger) {
+    const group = trigger.parentElement;
+    // 独立下拉容器旁边插入；按钮直接位于原站 flex 工具栏时，紧邻按钮插入。
+    const anchor = group?.matches('.relative:not(.flex):not(.inline-flex)') ? group : trigger;
+    return { button: trigger, anchor };
+  }
   const inputs = document.querySelectorAll('input[type="file"][multiple]:not([webkitdirectory])');
   for (const input of inputs) {
     const controls = input.parentElement;
     if (!controls?.querySelector(':scope > input[type="file"][webkitdirectory]')) continue;
     const button = controls.querySelector<HTMLButtonElement>(':scope > button');
-    const container = controls.parentElement;
-    if (button && container) return { button, container };
+    if (button) return { button, anchor: controls };
   }
   return null;
 };
@@ -127,8 +137,5 @@ export const openOfficialOfflineDownload = async (signal: AbortSignal): Promise<
   menuButton.click();
 };
 
-export const findSettingsControl = (): ToolbarControl | null => {
-  const button = findButton(document, '帮助');
-  const container = button?.parentElement;
-  return button && container ? { button, container } : null;
-};
+export const findSettingsTarget = (): HTMLElement | null =>
+  findButton(document, '帮助')?.parentElement ?? null;

@@ -1,4 +1,4 @@
-import { LitElement, css, html, type PropertyValues } from 'lit';
+import { LitElement, css, html } from 'lit';
 
 class MinusDialog extends LitElement {
   static properties = {
@@ -87,10 +87,18 @@ class MinusDialog extends LitElement {
   heading = '';
   open = false;
 
-  protected updated(changed: PropertyValues<this>): void {
-    if (!this.isConnected || !changed.has('open')) {
-      return;
-    }
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.requestUpdate();
+  }
+
+  disconnectedCallback(): void {
+    this.renderRoot.querySelector('dialog')?.close();
+    super.disconnectedCallback();
+  }
+
+  protected updated(): void {
+    if (!this.isConnected) return;
     const dialog = this.renderRoot.querySelector('dialog');
     if (!(dialog instanceof HTMLDialogElement)) {
       return;

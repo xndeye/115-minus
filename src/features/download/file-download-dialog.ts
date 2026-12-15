@@ -95,7 +95,7 @@ class FileDownloadDialog extends LitElement {
   }
 
   disconnectedCallback(): void {
-    this.controller.abort();
+    this.closeDialog();
     super.disconnectedCallback();
   }
 
