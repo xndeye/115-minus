@@ -9,27 +9,33 @@ import type { StorageFile } from '@/platform/115/storage-entry';
 let prepared: { key: string; playerUrl: string; expiresAt: number } | undefined;
 
 const getPlaybackLink = async (
-  pickCode: string,
+  file: StorageFile,
   userAgent: string,
   signal: AbortSignal,
 ): Promise<DownloadLink> => {
-  const link = await getDownloadLink(pickCode, signal, userAgent);
+  const link = await getDownloadLink(file, signal, userAgent);
   if (link.url.searchParams.get('f') === '3') {
     throw new ApplicationError('外部播放', '115 返回的直链需要浏览器会话');
   }
   return link;
 };
 
-export const playExternally = async (pickCode: string, signal: AbortSignal): Promise<void> => {
+export const playExternally = async (file: StorageFile, signal: AbortSignal): Promise<void> => {
   signal.throwIfAborted();
   const { preferredExternalPlayer, playerTemplate, playerUserAgent } = getSettings();
   const userAgent = getExternalPlayerUserAgent(preferredExternalPlayer, playerUserAgent);
-  const key = JSON.stringify([pickCode, preferredExternalPlayer, playerTemplate, userAgent]);
+  const key = JSON.stringify([
+    file.share?.share_code,
+    file.id,
+    preferredExternalPlayer,
+    playerTemplate,
+    userAgent,
+  ]);
   let playerUrl: string;
   if (prepared?.key === key && prepared.expiresAt > Date.now()) {
     playerUrl = prepared.playerUrl;
   } else {
-    const { url } = await getPlaybackLink(pickCode, userAgent, signal);
+    const { url } = await getPlaybackLink(file, userAgent, signal);
     playerUrl = buildPlayerUrl(preferredExternalPlayer, url.href, playerTemplate);
   }
   signal.throwIfAborted();
@@ -51,7 +57,7 @@ export const downloadPlaybackPlaylist = async (
   const summary = await processFiles(
     files,
     signal,
-    (file) => getPlaybackLink(file.pickCode, userAgent, signal),
+    (file) => getPlaybackLink(file, userAgent, signal),
     ({ name, url }) => {
       const title = name.replace(/[\r\n]/g, ' ');
       entries.push(`#EXTINF:-1,${title}\n#EXTVLCOPT:http-user-agent=${userAgent}\n${url.href}`);

@@ -2,7 +2,7 @@ import { ApplicationError } from '@/core/errors';
 import { processFiles, type TransferResult } from '@/features/download/file-batch';
 import { startBrowserDownload } from '@/features/download/browser-download';
 import { getDownloadLink, listFolder, type DownloadLink } from '@/platform/115/download-api';
-import type { StorageEntry, StorageFile } from '@/platform/115/storage-entry';
+import type { StorageDirectory, StorageEntry, StorageFile } from '@/platform/115/storage-entry';
 import { addAria2Uri, validateAria2RpcUrl, type Aria2Config } from '@/platform/aria2';
 import { addIdmDownload, validateIdmClientId, type IdmConfig } from '@/platform/idm';
 
@@ -11,20 +11,20 @@ const collectFiles = async (
   signal: AbortSignal,
 ): Promise<StorageFile[]> => {
   const files = new Map<string, StorageFile>();
-  const directories: string[] = [];
+  const directories: StorageDirectory[] = [];
   const seen = new Set<string>();
   const collect = (entry: StorageEntry): void => {
     if (!entry.isDirectory) {
-      files.set(entry.pickCode, entry);
+      files.set(entry.id, entry);
     } else if (!seen.has(entry.id)) {
       seen.add(entry.id);
-      directories.push(entry.id);
+      directories.push(entry);
     }
   };
 
   selected.forEach(collect);
-  for (const id of directories) {
-    const entries = await listFolder(id, signal);
+  for (const directory of directories) {
+    const entries = await listFolder(directory, signal);
     entries.forEach(collect);
   }
   return [...files.values()];
@@ -39,7 +39,7 @@ const processSelected = async (
 
   const files = await collectFiles(selected, signal);
   return processFiles(files, signal, async (file) => {
-    const link = await getDownloadLink(file.pickCode, signal);
+    const link = await getDownloadLink(file, signal);
     signal.throwIfAborted();
     return submit(link, file);
   });

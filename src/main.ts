@@ -1,3 +1,4 @@
+import { setupSharePage } from '@/features/storage/setup-share-page';
 import { setupVideoPlayer } from '@/features/player/setup-video-player';
 import {
   applyStoragePageDefaults,
@@ -10,8 +11,11 @@ import adBlockCss from '@/features/ad-block/ad-block.css?raw';
 
 type PageSetup = (signal: AbortSignal) => () => void;
 
+const shareHost = location.hostname === '115cdn.com';
+
 const resolvePage = (): PageSetup | null => {
   const { pathname } = window.location;
+  if (shareHost) return /^\/s\/[^/]+\/?$/.test(pathname) ? setupSharePage : null;
   if (pathname.startsWith('/players/video/')) return setupVideoPlayer;
   if (pathname === '/storage' || pathname.startsWith('/storage/')) return setupStoragePage;
   return null;
@@ -23,7 +27,7 @@ const setupNavigation = (): void => {
   let scheduled = false;
 
   const syncCurrentPage = (): void => {
-    if (redirectLegacyStoragePage()) return;
+    if (!shareHost && redirectLegacyStoragePage()) return;
     const next = resolvePage();
     if (setup !== next) {
       active?.controller.abort();
@@ -64,5 +68,9 @@ const setupNavigation = (): void => {
 };
 
 // 直接注入原始样式，避免构建插件生成压缩的 CSS 注入脚本。
-GM_addStyle([controlsCss, sidebarCss, adBlockCss].join('\n'));
+GM_addStyle(
+  shareHost
+    ? '.spotlight-ad-container { display: none !important; }'
+    : [controlsCss, sidebarCss, adBlockCss].join('\n'),
+);
 setupNavigation();

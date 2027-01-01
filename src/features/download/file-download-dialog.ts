@@ -74,7 +74,7 @@ class FileDownloadDialog extends LitElement {
   ];
 
   private selection: FileSelection = { action: 'download', entries: [] };
-  private readonly pendingCodes = new Set<string>();
+  private readonly pendingIds = new Set<string>();
   // 未记录表示未加载，null 表示加载中，空数组表示空目录。
   private readonly directoryEntries = new Map<string, StorageEntry[] | null>();
   private openState = false;
@@ -96,7 +96,7 @@ class FileDownloadDialog extends LitElement {
   private closeDialog(): void {
     this.controller.abort();
     this.selection = { action: 'download', entries: [] };
-    this.pendingCodes.clear();
+    this.pendingIds.clear();
     this.directoryEntries.clear();
     this.batchPending = false;
     this.openState = false;
@@ -111,7 +111,7 @@ class FileDownloadDialog extends LitElement {
     this.directoryEntries.set(node.id, null);
     this.requestUpdate();
     try {
-      const children = await listFolder(node.id, signal);
+      const children = await listFolder(node, signal);
       signal.throwIfAborted();
       this.directoryEntries.set(node.id, children);
       this.requestUpdate();
@@ -126,31 +126,29 @@ class FileDownloadDialog extends LitElement {
 
   private async runFileAction(node: StorageFile): Promise<void> {
     const { action } = this.selection;
-    if (this.pendingCodes.has(node.pickCode) || (action === 'download' && this.batchPending)) {
+    if (this.pendingIds.has(node.id) || (action === 'download' && this.batchPending)) {
       return;
     }
-    this.pendingCodes.add(node.pickCode);
+    this.pendingIds.add(node.id);
     this.requestUpdate();
     const { signal } = this.controller;
     try {
       const run = action === 'download' ? downloadFileInBrowser : playExternally;
-      await run(node.pickCode, signal);
+      await run(node, signal);
     } catch (error) {
       if (!signal.aborted) {
         notifyError(this, error);
       }
     } finally {
       if (!signal.aborted) {
-        this.pendingCodes.delete(node.pickCode);
+        this.pendingIds.delete(node.id);
         this.requestUpdate();
       }
     }
   }
 
   private get batchDisabled(): boolean {
-    return (
-      this.batchPending || (this.selection.action === 'download' && this.pendingCodes.size > 0)
-    );
+    return this.batchPending || (this.selection.action === 'download' && this.pendingIds.size > 0);
   }
 
   private async runBatchAction(): Promise<void> {
@@ -191,7 +189,7 @@ class FileDownloadDialog extends LitElement {
       <ul>
         ${nodes.map((node) => {
           if (!node.isDirectory) {
-            const pending = this.pendingCodes.has(node.pickCode);
+            const pending = this.pendingIds.has(node.id);
             return html`
               <li class="file">
                 <span class="file-name" title=${node.name}>${node.name}</span>

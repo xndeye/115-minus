@@ -1,4 +1,5 @@
 import { ApplicationError } from '@/core/errors';
+import { findFiber, type ReactFiber } from '@/platform/115/react-fiber';
 import { readStorageEntry, type StorageEntry } from '@/platform/115/storage-entry';
 
 export const FILE_CHECKBOX_SELECTOR = '.file-list-wrap .checkbox-area input[type="checkbox"]';
@@ -7,26 +8,8 @@ export const FILE_MENU_DOWNLOAD_SELECTOR = 'button[data-menu-action="download"]'
 export const FILE_PLAYBACK_TARGET_SELECTOR = `${FILE_ITEM_DOWNLOAD_SELECTOR}, ${FILE_MENU_DOWNLOAD_SELECTOR}`;
 const SELECTED_FILE_SELECTOR = `${FILE_CHECKBOX_SELECTOR}:checked`;
 
-interface ReactFiber {
-  memoizedProps?: {
-    file?: unknown;
-    target_files?: unknown;
-  };
-  return: ReactFiber | null;
-  alternate?: ReactFiber | null;
-}
-
-const isFiber = (value: unknown): value is ReactFiber =>
-  typeof value === 'object' && value !== null && 'return' in value;
-
 const findPageFileProps = (element: Element): ReactFiber['memoizedProps'] => {
-  const key = Object.keys(element).find((item) => item.startsWith('__reactFiber$'));
-  if (!key) return;
-  const value: unknown = Reflect.get(element, key);
-  if (!isFiber(value)) return;
-  const props: unknown = Reflect.get(element, key.replace('__reactFiber$', '__reactProps$'));
-  const { alternate } = value;
-  let fiber: ReactFiber | null = props && alternate?.memoizedProps === props ? alternate : value;
+  let fiber = findFiber(element) ?? null;
   while (fiber && !fiber.memoizedProps?.file) {
     fiber = fiber.return;
   }

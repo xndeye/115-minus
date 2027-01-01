@@ -1,3 +1,4 @@
+import type { StorageFile } from '@/platform/115/storage-entry';
 import { getDownloadLink } from '@/platform/115/download-api';
 
 export const startBrowserDownload = (url: string, name: string): void => {
@@ -11,10 +12,10 @@ export const startBrowserDownload = (url: string, name: string): void => {
 };
 
 export const downloadFileInBrowser = async (
-  pickCode: string,
+  file: StorageFile,
   signal: AbortSignal,
 ): Promise<void> => {
-  const link = await getDownloadLink(pickCode, signal);
+  const link = await getDownloadLink(file, signal);
   signal.throwIfAborted();
   startBrowserDownload(link.url.href, link.name);
 };

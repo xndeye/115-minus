@@ -6,24 +6,33 @@ import {
   requireString,
 } from '@/core/validation';
 
+export interface ShareContext {
+  share_code: string;
+  receive_code: string;
+  user_id: string;
+}
+
 interface Entry {
   id: string;
   name: string;
 }
 
-export interface StorageFile extends Entry {
+interface FileEntry extends Entry {
   isDirectory: false;
-  pickCode: string;
   size: number;
 }
 
+export type StorageFile = FileEntry &
+  ({ share?: undefined; pickCode: string } | { share: ShareContext });
+
 export interface StorageDirectory extends Entry {
   isDirectory: true;
+  share?: ShareContext;
 }
 
 export type StorageEntry = StorageFile | StorageDirectory;
 
-export const readStorageEntry = (value: unknown): StorageEntry => {
+export const readStorageEntry = (value: unknown, share?: ShareContext): StorageEntry => {
   const operation = '读取文件信息';
   if (!isObject(value)) {
     throw new ApplicationError(operation, '文件条目不是对象');
@@ -40,12 +49,15 @@ export const readStorageEntry = (value: unknown): StorageEntry => {
     name: requireString(fields, 'name', operation),
   };
   if (isDirectory) {
-    return { ...entry, isDirectory: true };
+    return { ...entry, isDirectory: true, share };
   }
-  return {
-    ...entry,
-    isDirectory: false,
-    pickCode: requireString(fields, 'pickCode', operation),
-    size: requireNonNegativeInteger(fields, 'size', operation),
-  };
+  const size = requireNonNegativeInteger(fields, 'size', operation);
+  return share
+    ? { ...entry, size, isDirectory: false, share }
+    : {
+        ...entry,
+        size,
+        isDirectory: false,
+        pickCode: requireString(fields, 'pickCode', operation),
+      };
 };

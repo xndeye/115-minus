@@ -115,14 +115,14 @@ const createTransferButton = (
   label: string,
   app: Minus115App,
   signal: AbortSignal,
-  transfer: (files: StorageEntry[]) => Promise<TransferResult>,
+  transfer: () => Promise<TransferResult>,
 ): HTMLButtonElement => {
   const button = createMenuButton(id, label);
   button.addEventListener('click', () =>
     runButtonAction(button, app, signal, async () => {
       button.textContent = '处理中…';
       try {
-        const { succeeded, failed, firstError } = await transfer(getSelectedFiles());
+        const { succeeded, failed, firstError } = await transfer();
         if (signal.aborted) return;
         if (firstError) {
           app.showNotification(
@@ -140,7 +140,7 @@ const createTransferButton = (
   return button;
 };
 
-const handleBrowserDownload = (
+export const handleBrowserDownload = (
   button: HTMLButtonElement,
   app: Minus115App,
   signal: AbortSignal,
@@ -151,7 +151,7 @@ const handleBrowserDownload = (
     const file = entries[0];
     if (!file) throw new Error('请选择需要下载的文件或文件夹');
     if (entries.length === 1 && !file.isDirectory) {
-      await downloadFileInBrowser(file.pickCode, signal);
+      await downloadFileInBrowser(file, signal);
     } else {
       app.openFileDownload(entries);
     }
@@ -159,6 +159,28 @@ const handleBrowserDownload = (
 
 const SELECTION_BUTTON_CLASS =
   'flex items-center px-3 py-[5px] text-theme hover:bg-[#F7F9FA] transition-colors whitespace-nowrap flex-shrink-0';
+
+export const createDownloadMenu = (
+  app: Minus115App,
+  signal: AbortSignal,
+  readEntries: () => StorageEntry[],
+): HTMLDivElement => {
+  const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
+  getLinkButton.addEventListener('click', () =>
+    handleBrowserDownload(getLinkButton, app, signal, readEntries),
+  );
+  const aria2Button = createTransferButton('minus115-aria2', '推送Aria2', app, signal, () =>
+    pushSelectedToAria2(readEntries(), getAria2Config(), signal),
+  );
+  const idmButton = createTransferButton('minus115-idm', '推送IDM', app, signal, () =>
+    pushSelectedToIdm(readEntries(), { clientId: getSettings().idmClientId }, signal),
+  );
+
+  const menuSurface = document.createElement('div');
+  menuSurface.className = 'py-1 bg-white border border-gray-200 rounded-lg shadow-lg';
+  menuSurface.append(getLinkButton, aria2Button, idmButton);
+  return menuSurface;
+};
 
 const populateSelectionDownload = (
   wrapper: HTMLDivElement,
@@ -190,20 +212,7 @@ const populateSelectionDownload = (
     'width: 16px; height: 16px; margin-left: 2px; filter: brightness(0) saturate(100%) invert(35%) sepia(93%) saturate(1752%) hue-rotate(207deg) brightness(101%) contrast(95%)';
   trigger.append(iconSlot, label, arrow);
 
-  const getLinkButton = createMenuButton('minus115-get-link', '浏览器下载');
-  getLinkButton.addEventListener('click', () =>
-    handleBrowserDownload(getLinkButton, app, signal, getSelectedFiles),
-  );
-  const aria2Button = createTransferButton('minus115-aria2', '推送Aria2', app, signal, (files) =>
-    pushSelectedToAria2(files, getAria2Config(), signal),
-  );
-  const idmButton = createTransferButton('minus115-idm', '推送IDM', app, signal, (files) =>
-    pushSelectedToIdm(files, { clientId: getSettings().idmClientId }, signal),
-  );
-
-  const menuSurface = document.createElement('div');
-  menuSurface.className = 'py-1 bg-white border border-gray-200 rounded-lg shadow-lg';
-  menuSurface.append(getLinkButton, aria2Button, idmButton);
+  const menuSurface = createDownloadMenu(app, signal, getSelectedFiles);
   const menu = document.createElement('div');
   menu.className = 'absolute top-full left-0 pt-1 w-40 z-50';
   menu.hidden = true;
@@ -261,7 +270,7 @@ const createPlaybackButton = (
       if (files.length > 1) return app.openExternalPlayback(files);
       label.textContent = '获取中…';
       try {
-        await playExternally(file.pickCode, signal);
+        await playExternally(file, signal);
       } finally {
         label.textContent = labelText;
       }
