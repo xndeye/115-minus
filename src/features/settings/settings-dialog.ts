@@ -135,34 +135,38 @@ class SettingsDialog extends LitElement {
             )}
           </select>
         </label>
-        ${draft.preferredExternalPlayer === 'custom'
-          ? html`<label>
-              <span>播放器协议（必填 {url} 编码直链或 {rawUrl} 原始直链）</span>
-              <input
-                type="text"
-                placeholder="player://open?url={url}"
-                .value=${draft.playerTemplate}
-                @input=${(event: Event) =>
-                  this.updateDraft({
-                    playerTemplate: (event.currentTarget as HTMLInputElement).value,
-                  })}
-              />
-            </label>`
-          : null}
-        ${draft.preferredExternalPlayer !== 'potplayer'
-          ? html`<label>
-              <span>播放器 User-Agent（须与播放请求一致）</span>
-              <input
-                type="text"
-                placeholder=${getDefaultPlayerUserAgent(draft.preferredExternalPlayer)}
-                .value=${draft.playerUserAgent}
-                @input=${(event: Event) =>
-                  this.updateDraft({
-                    playerUserAgent: (event.currentTarget as HTMLInputElement).value,
-                  })}
-              />
-            </label>`
-          : null}
+        ${
+          draft.preferredExternalPlayer === 'custom'
+            ? html`<label>
+                <span>播放器协议（必填 {url} 编码直链或 {rawUrl} 原始直链）</span>
+                <input
+                  type="text"
+                  placeholder="player://open?url={url}"
+                  .value=${draft.playerTemplate}
+                  @input=${(event: Event) =>
+                    this.updateDraft({
+                      playerTemplate: (event.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>`
+            : null
+        }
+        ${
+          draft.preferredExternalPlayer !== 'potplayer'
+            ? html`<label>
+                <span>播放器 User-Agent（须与播放请求一致）</span>
+                <input
+                  type="text"
+                  placeholder=${getDefaultPlayerUserAgent(draft.preferredExternalPlayer)}
+                  .value=${draft.playerUserAgent}
+                  @input=${(event: Event) =>
+                    this.updateDraft({
+                      playerUserAgent: (event.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>`
+            : null
+        }
         <label class="toggle">
           <input
             type="checkbox"

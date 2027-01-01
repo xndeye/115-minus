@@ -19,7 +19,7 @@
 
 ## 构建
 
-需要 Node.js 24 和 pnpm 10。
+需要 Node.js 26 和 pnpm 10。
 
 ```bash
 pnpm install --frozen-lockfile

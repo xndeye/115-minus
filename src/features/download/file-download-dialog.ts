@@ -213,11 +213,13 @@ class FileDownloadDialog extends LitElement {
                   ${node.name}
                   ${children === null ? html`<span class="folder-status">读取中…</span>` : nothing}
                 </summary>
-                ${!children
-                  ? nothing
-                  : children.length === 0
-                    ? html`<p class="empty">空文件夹</p>`
-                    : this.renderNodes(children)}
+                ${
+                  !children
+                    ? nothing
+                    : children.length === 0
+                      ? html`<p class="empty">空文件夹</p>`
+                      : this.renderNodes(children)
+                }
               </details>
             </li>
           `;
